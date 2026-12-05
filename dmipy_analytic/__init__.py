@@ -23,4 +23,4 @@ The modules:
 * :mod:`~dmipy_analytic.fields`: the fields of simple shapes of susceptibility;
 * :mod:`dmipy_analytic.jax`: the JAX twins, module by module.
 """
-__version__ = "3.0.0"
+__version__ = "3.1.0"

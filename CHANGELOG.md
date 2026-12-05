@@ -3,8 +3,20 @@
 All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.1.0] - 2026-12-05
 
+New forms only; no existing form changes its result. This release adds the one-dimensional Bloch-Torrey equation on
+layers and membranes (with bound pools and a permeability that changes in time), a permeable pore in a finite shell,
+two exchanging pools under any sampled waveform and the filter-exchange (FEXI) forms, water on the surface of a straight
+tube and in the sheath between two coaxial circles, the periodic and the annulus pores of the matrix method, and the
+Brownstein-Tarr series of two plates. Each new numpy form has a JAX twin except the permeable shell.
+
+- **Outputs of existing forms: unchanged.** `MatrixPore.signal` (and with it `matrix_restricted_signal`,
+  `matrix_restricted_batch` and the forms built on them) now runs through one shared propagation, which also takes the
+  new `refocus` argument; for the same inputs its echoes are bit-identical to 3.0.0 (checked on the plane, cylinder and
+  sphere under PGSE, a slew-limited trapezoid, an OGSE cosine and a random waveform, the exact and the split paths).
+  The `fields` module states its susceptibility-tensor convention and its mapping to Wharton & Bowtell (2012): text
+  only, no value changes.
 - **A permeable pore in a finite shell** (`permeable_shell.PermeableShell`, `ShellSpec`, `reference`, `pgse_waveform`): the
   Bloch-Torrey equation with radial symmetry on a pore `r < R` (diffusivity `D_in`) inside a shell `R < r < R_out`
   (`D_out`, reflecting outer wall) for the sphere, the cylinder (uniform along its axis) and the slab, with the membrane

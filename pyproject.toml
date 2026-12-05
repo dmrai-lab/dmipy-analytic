@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dmipy-analytic"
-version = "3.0.0"
+version = "3.1.0"
 description = "Closed and semi-closed forms of the diffusion-MRI signal for special cases, each with its assumptions and its source: the one copy the dmipy packages import"
 readme = "README.md"
 requires-python = ">=3.10"
