@@ -1,0 +1,26 @@
+# The quality floor (dmrai-lab/.github, quality/config.py describes every key).
+package = ["dmipy_analytic"]
+coverage_floor = 94          # the jax job's run (every extra), measured 5 Dec 2026: 95 % as rounded by the report (94.5-95.5); one below
+core = ["dmipy_analytic/constants.py", "dmipy_analytic/harmonics.py", "dmipy_analytic/epg.py"]
+
+[[contract]]
+# README: "the one copy the dmipy packages import"; they import it, it imports none of them
+name = "the forms import no other dmipy package"
+kind = "forbidden"
+from = "dmipy_analytic"
+to = ["dmipy_replay", "dmipy_sim", "dmipy_fit", "dmipy_design", "dmipy_tract"]
+
+[[contract]]
+# README: `pip install dmipy-analytic  # numpy only`; scipy (the `special` extra) is imported inside the forms that need it
+name = "numpy only at module level"
+kind = "third-party"
+from = "dmipy_analytic"
+except = ["dmipy_analytic.jax"]
+allowed = ["numpy"]
+
+[[contract]]
+# README: `dmipy_analytic.jax` holds the JAX twins (the `jax` extra)
+name = "the JAX twins import numpy and jax"
+kind = "third-party"
+from = "dmipy_analytic.jax"
+allowed = ["numpy", "jax"]
