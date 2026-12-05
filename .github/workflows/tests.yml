@@ -49,9 +49,13 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[test,jax]" dipy
+          pip install -e ".[test,jax]" dipy pytest-cov
       - name: Test
-        run: pytest -v -rs --junitxml=junit-jax.xml
+        # this run (every extra installed) also writes coverage.json for the coverage floor (.quality.toml)
+        run: pytest -v -rs --junitxml=junit-jax.xml --cov=dmipy_analytic --cov-branch --cov-report=json:coverage.json
+      - name: Coverage floor
+        # dmrai-lab/.github's branch quality/floor until it is merged; then @main
+        uses: dmrai-lab/.github/.github/actions/coverage@quality/floor
       - name: Test timings (the JUnit file with every test's time)
         if: always()
         continue-on-error: true            # a diagnostic; a failed upload never fails the job
