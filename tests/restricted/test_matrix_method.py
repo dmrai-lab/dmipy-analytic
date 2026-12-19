@@ -5,7 +5,11 @@ Three groups of tests:
 
 - the free-diffusion, long-time (diffraction) and short-time (Mitra) limits, the narrow-pulse coupling coefficients
   against van Gelderen / Murday-Cotts / Neuman's published closed forms, the exact run-product path gated on the RUN
-  count rather than the amplitude count, and the slab's position operator centred on its midplane;
+  count rather than the amplitude count, and the slab's position operator centred on its midplane; the short-time
+  limit is read through the public oracle :func:`~dmipy_analytic.restricted.matrix_method.short_time_diffusivity`
+  at each shape's own dimension, and the oracle itself is tested here -- its coefficient (exactly
+  ``4/(3 d sqrt(pi))`` per dimension), its surface-to-volume helpers against the relaxation module's, and its
+  input refusals;
 - the physical validations against independent closed forms: the Gaussian-phase (GPA) low-b limit for the cylinder
   (Van Gelderen 1994) and the sphere (Balinov/Murday-Cotts 1993), re-derived here; departure from the GPA at high
   b; b = 0 unity and the physical range; restriction monotonicity; mode convergence; the plane's free limit; the
@@ -25,7 +29,9 @@ from scipy.optimize import brentq
 import dmipy_analytic.restricted.matrix_method as mm
 from dmipy_analytic.constants import GAMMA
 from dmipy_analytic.restricted.matrix_method import (DEFAULT_MODES, MatrixPore, matrix_restricted_batch,
-                                                     matrix_restricted_signal, _runs)
+                                                     matrix_restricted_signal, _runs, short_time_diffusivity,
+                                                     plane_surface_to_volume, cylinder_surface_to_volume,
+                                                     sphere_surface_to_volume)
 
 D0 = 2e-9    # m^2/s, a representative free diffusivity
 A = 5e-6     # m, the pore radius (cylinder/sphere) / half-thickness (plane) used throughout
@@ -246,22 +252,23 @@ def test_long_time_limit_tends_to_form_factor(monkeypatch):
 
 # -------------------------------------------------------------------------------------- short-time Mitra limit
 def test_short_time_limit_trends_toward_mitra_surface_to_volume(monkeypatch):
-    """Mitra, Sen & Schwartz's universal short-time result, ``D(t)/D0 = 1 - 4/(9 sqrt(pi)) (S/V) sqrt(D0 t)``,
-    is the leading term of an expansion in ``sqrt(t)``: it is not exact at any finite t, so this checks the
-    one thing it predicts unconditionally -- that the gap between the measured ADC and the formula SHRINKS as
-    t shrinks -- rather than a point tolerance a leading-order formula cannot promise. ``S/V`` for perpendicular
-    diffusion in a cylinder/sphere/slab of radius or half-thickness ``a`` is ``2/a``, ``3/a``, ``1/a``
-    (the plane's two walls over its full thickness ``2a``). Modes (8,6) and the same lowered quadrature as the
-    long-time test keep each (build + signal) pair under 3 s; at these settings the gap is NOT yet converged
-    in mode count (it is still moving at (14,10)), so this intentionally does not assert a tolerance on the
-    gap itself, only its sign and its monotone shrinkage -- a method that did not expose the short-time limit
-    at all would show no such trend.
+    """Mitra, Sen, Schwartz & Le Doussal's universal short-time result, now read through the public oracle
+    :func:`short_time_diffusivity` at each shape's OWN dimension -- ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V)
+    sqrt(D0 t)`` with d = 1 (plane), 2 (cylinder), 3 (sphere) -- and with S/V from the public helpers
+    (:func:`plane_surface_to_volume`, :func:`cylinder_surface_to_volume`, :func:`sphere_surface_to_volume`).
+    The result is the leading term of an expansion in ``sqrt(t)``: it is not exact at any finite t, so this
+    checks the one thing it predicts unconditionally -- that the gap between the measured ADC and the formula
+    SHRINKS as t shrinks -- rather than a point tolerance a leading-order formula cannot promise. Modes
+    (16,12) and the same lowered quadrature as the long-time test keep each (build + signal) pair under 2 s.
+    The gap itself is still moving in mode count at these settings (measured: (16,12) against (24,18) agree
+    to 2% at t = 0.2 ms and to 24% at t = 0.05 ms), so this intentionally does not assert a tolerance on the
+    gap itself, only its sign and its monotone shrinkage across the three times -- a method that did not
+    expose the short-time limit at all would show no such trend. Below t ~ 0.05 ms the truncation error grows
+    as t shrinks (fewer modes have decayed) and would mask the approach, so the times stay inside the
+    converged window.
     """
     monkeypatch.setattr(mm, "RADIAL_NODES", 600)
     monkeypatch.setattr(mm, "ANGULAR_NODES", 384)
-
-    def mitra_D_over_D0(t, s_over_v):
-        return 1.0 - (4.0 / (9.0 * np.sqrt(np.pi))) * s_over_v * np.sqrt(D0 * t)
 
     def measured_adc_over_d0(mp, t):
         delta = t / 20.0       # narrow relative to the diffusion time
@@ -275,18 +282,92 @@ def test_short_time_limit_trends_toward_mitra_surface_to_volume(monkeypatch):
         s = abs(mp.signal(g, dt))
         return -np.log(s) / b / D0
 
-    shapes = {"cylinder": 2.0 / A, "sphere": 3.0 / A, "plane": 1.0 / A}
-    for shape, s_over_v in shapes.items():
-        mp = MatrixPore(shape, 2 * A, D0, n_modes=_modes(shape, (8, 6)))
-        t_late, t_early = 0.20e-3, 0.05e-3
-        gap_late = measured_adc_over_d0(mp, t_late) - mitra_D_over_D0(t_late, s_over_v)
-        gap_early = measured_adc_over_d0(mp, t_early) - mitra_D_over_D0(t_early, s_over_v)
+    shapes = {"plane": (1, plane_surface_to_volume(A)),
+              "cylinder": (2, cylinder_surface_to_volume(A)),
+              "sphere": (3, sphere_surface_to_volume(A))}
+    for shape, (d, s_over_v) in shapes.items():
+        mp = MatrixPore(shape, 2 * A, D0, n_modes=_modes(shape, (16, 12)))
+        gaps = []
+        for t in (0.20e-3, 0.10e-3, 0.05e-3):
+            gap = measured_adc_over_d0(mp, t) - short_time_diffusivity(s_over_v, D0, t, d)
+            assert gap < 0, f"{shape}: expected the restricted ADC below Mitra's at t={t}"
+            gaps.append(gap)
+        assert abs(gaps[1]) < abs(gaps[0]), (
+            f"{shape}: the gap to Mitra's short-time prediction did not shrink from t=0.20 ms "
+            f"({gaps[0]:+.4f}) to t=0.10 ms ({gaps[1]:+.4f})")
+        assert abs(gaps[2]) < abs(gaps[1]), (
+            f"{shape}: the gap to Mitra's short-time prediction did not shrink from t=0.10 ms "
+            f"({gaps[1]:+.4f}) to t=0.05 ms ({gaps[2]:+.4f})")
 
-        assert gap_late < 0, f"{shape}: expected the restricted ADC below Mitra's at t={t_late}"
-        assert gap_early < 0, f"{shape}: expected the restricted ADC below Mitra's at t={t_early}"
-        assert abs(gap_early) < abs(gap_late), (
-            f"{shape}: the gap to Mitra's short-time prediction did not shrink from t={t_late} "
-            f"({gap_late:+.4f}) to t={t_early} ({gap_early:+.4f})")
+
+# ----------------------------------------------------------------------------- the public short-time oracle
+def test_short_time_diffusivity_d3_coefficient_is_exactly_four_over_nine_sqrt_pi():
+    """The coefficient of the public short-time oracle at d = 3 is exactly ``4/(9 sqrt(pi))`` -- Mitra, Sen,
+    Schwartz & Le Doussal's three-dimensional value -- extracted from the function's own output rather than
+    re-typed here: with ``x = (S/V) sqrt(D0 t)`` the ratio is ``1 - c x``, so ``c = (1 - ratio) / x`` must
+    recover ``4/(9 sqrt(pi))`` to rounding (measured 4e-16 relative at these inputs; rtol 1e-14 is a 20x
+    margin on the float64 round-off of the extraction). A coefficient without the 1/d factor,
+    ``4/(3 sqrt(pi))``, is 3x this and fails here by name.
+    """
+    sv, d0, t = 4.2e5, 1.7e-9, 9.0e-5
+    x = sv * np.sqrt(d0 * t)
+    coefficient = (1.0 - short_time_diffusivity(sv, d0, t, 3)) / x
+    npt.assert_allclose(coefficient, 4.0 / (9.0 * np.sqrt(np.pi)), rtol=1e-14,
+                        err_msg="the d=3 coefficient is not exactly 4/(9 sqrt(pi))")
+
+
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_short_time_diffusivity_dimension_factor(d):
+    """The dimension factor, checked separately for each pore dimension: the coefficient is
+    ``4/(3 d sqrt(pi))`` -- ``4/(3 sqrt(pi))`` for the plane (d = 1), ``2/(3 sqrt(pi))`` for the cylinder
+    (d = 2), ``4/(9 sqrt(pi))`` for the sphere (d = 3) -- extracted from the function's output as in the d = 3
+    test, and the ratio at ``t = 0`` is exactly 1 (free diffusion).
+    """
+    sv, d0, t = 4.2e5, 1.7e-9, 9.0e-5
+    x = sv * np.sqrt(d0 * t)
+    coefficient = (1.0 - short_time_diffusivity(sv, d0, t, d)) / x
+    npt.assert_allclose(coefficient, 4.0 / (3.0 * d * np.sqrt(np.pi)), rtol=1e-14, err_msg=f"d={d}")
+    assert short_time_diffusivity(sv, d0, 0.0, d) == 1.0
+
+
+def test_surface_to_volume_helpers_match_the_pore_geometry():
+    """The S/V helpers give the plane ``1/L`` (L the half-thickness: the two walls over the plates'
+    separation ``2L``), the cylinder ``2/R`` and the sphere ``3/R``, and agree with the relaxation module's
+    diameter-based :func:`dmipy_analytic.relaxation.surface_to_volume` at the diameter (the separation
+    ``2L`` for the plane) -- two independent routes to the same ratio.
+    """
+    from dmipy_analytic import relaxation
+
+    L, R = 4.0e-6, 3.0e-6
+    assert plane_surface_to_volume(L) == 1.0 / L
+    assert cylinder_surface_to_volume(R) == 2.0 / R
+    assert sphere_surface_to_volume(R) == 3.0 / R
+    npt.assert_allclose(plane_surface_to_volume(L), relaxation.surface_to_volume(2.0 * L, "plane"), rtol=1e-15)
+    npt.assert_allclose(cylinder_surface_to_volume(R), relaxation.surface_to_volume(2.0 * R, "cylinder"),
+                        rtol=1e-15)
+    npt.assert_allclose(sphere_surface_to_volume(R), relaxation.surface_to_volume(2.0 * R, "sphere"), rtol=1e-15)
+
+
+def test_short_time_diffusivity_refuses_unphysical_inputs_by_name():
+    """A missing or unphysical value is refused by name, never read as a default: a dimension outside
+    1, 2, 3, a negative surface-to-volume ratio, a non-positive free diffusivity, a negative time, and a
+    non-positive pore size in the helpers.
+    """
+    sv, d0, t = 4.2e5, 1.7e-9, 9.0e-5
+    with pytest.raises(ValueError, match="dims"):
+        short_time_diffusivity(sv, d0, t, 4)
+    with pytest.raises(ValueError, match="surface-to-volume"):
+        short_time_diffusivity(-sv, d0, t, 3)
+    with pytest.raises(ValueError, match="free diffusivity"):
+        short_time_diffusivity(sv, 0.0, t, 3)
+    with pytest.raises(ValueError, match="diffusion time"):
+        short_time_diffusivity(sv, d0, -t, 3)
+    with pytest.raises(ValueError, match="half-thickness"):
+        plane_surface_to_volume(0.0)
+    with pytest.raises(ValueError, match="radius"):
+        cylinder_surface_to_volume(-3.0e-6)
+    with pytest.raises(ValueError, match="radius"):
+        sphere_surface_to_volume(0.0)
 
 
 # ===================================================================== the GPA and physical validations
