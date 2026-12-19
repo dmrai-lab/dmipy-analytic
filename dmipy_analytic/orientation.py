@@ -38,8 +38,7 @@ def watson_zonal_ratios(kappa, l_max=8):
     For kappa > 700 the direct recurrence overflows float64; the saddle-point
     asymptotic r_l ~ 1 - l(l+1)/(4 kappa) is used (rel. error O(1/kappa^2)).
     """
-    special = need("scipy.special")                            # the special extra
-    erfi = special.erfi
+    need("scipy.special")          # the recurrence itself is numpy-only; the form keeps asking for the special extra
     n_levels = l_max // 2 + 1
     r = np.zeros(n_levels)
     r[0] = 1.0
