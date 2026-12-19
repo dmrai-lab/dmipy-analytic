@@ -32,6 +32,11 @@ eigendecomposition. The eigenfunction norms and ``B`` come from direct quadratur
 integrals, so the only approximations are the number of modes and the quadrature resolution, both arguments (module
 constants, since both shapes and sizes share one resolution).
 
+The public short-time oracle of restricted diffusion is :func:`short_time_diffusivity` -- Mitra, Sen, Schwartz &
+Le Doussal's universal leading term ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V) sqrt(D0 t)``, with ``d`` the pore's
+dimension -- and the surface-to-volume helpers of the three pores (:func:`plane_surface_to_volume`,
+:func:`cylinder_surface_to_volume`, :func:`sphere_surface_to_volume`).
+
 **Assumptions.** Impermeable walls without surface relaxivity (the Neumann condition), the magnetisation uniform in
 the pore at the start, one free diffusivity ``D`` inside, no relaxation, and a gradient along one fixed axis given as
 its amplitude per step (piecewise constant over each step ``dt``): the plane's normal, a direction perpendicular to the
@@ -63,7 +68,8 @@ _MAX_EXACT_RUNS = 64
 
 __all__ = ["MatrixPore", "AnnulusPore", "PeriodicPore", "polygon_fourier", "matrix_restricted_signal",
            "matrix_restricted_batch", "cylinder_neumann_roots", "sphere_neumann_roots", "annulus_neumann_roots",
-           "DEFAULT_MODES", "ANNULUS_DEFAULT_MODES"]
+           "short_time_diffusivity", "plane_surface_to_volume", "cylinder_surface_to_volume",
+           "sphere_surface_to_volume", "DEFAULT_MODES", "ANNULUS_DEFAULT_MODES"]
 
 
 def cylinder_neumann_roots(m, n_roots):
@@ -145,6 +151,102 @@ def annulus_neumann_roots(m, ratio, n_roots):
                 break
         lo = xs[-1]
     return np.asarray(roots[:n_roots])
+
+
+def plane_surface_to_volume(half_thickness):
+    r"""The surface-to-volume ratio of the plane pore -- two parallel plates -- of half-thickness
+    ``half_thickness``, 1/m: ``1/L``, the two walls over the plates' full separation ``2L``.
+
+    Parameters
+    ----------
+    half_thickness : float or array_like
+        The distance from the midplane to each plate, m; the plates' separation (the ``size`` of
+        :class:`MatrixPore`) is twice this.
+
+    The ratio of the wall area to the enclosed volume; the same ratio
+    :func:`dmipy_analytic.relaxation.surface_to_volume` gives at the separation ``2L``.
+    """
+    L = np.asarray(half_thickness, dtype=float)
+    if np.any(~np.isfinite(L)) or np.any(L <= 0.0):
+        raise ValueError(f"the half-thickness is a positive finite length, not {half_thickness!r}")
+    return 1.0 / L
+
+
+def cylinder_surface_to_volume(radius):
+    r"""The surface-to-volume ratio of the cylinder pore of ``radius``, 1/m: ``2/R``, the wall over the
+    cross-section per unit length along the axis.
+
+    Parameters
+    ----------
+    radius : float or array_like
+        The cylinder's radius, m (half its ``size`` in :class:`MatrixPore`).
+
+    The ratio of the wall area to the enclosed volume; the same ratio
+    :func:`dmipy_analytic.relaxation.surface_to_volume` gives at the diameter ``2R``.
+    """
+    R = np.asarray(radius, dtype=float)
+    if np.any(~np.isfinite(R)) or np.any(R <= 0.0):
+        raise ValueError(f"the radius is a positive finite length, not {radius!r}")
+    return 2.0 / R
+
+
+def sphere_surface_to_volume(radius):
+    r"""The surface-to-volume ratio of the sphere pore of ``radius``, 1/m: ``3/R``, the wall area
+    ``4 pi R^2`` over the volume ``4 pi R^3 / 3``.
+
+    Parameters
+    ----------
+    radius : float or array_like
+        The sphere's radius, m (half its ``size`` in :class:`MatrixPore`).
+
+    The ratio of the wall area to the enclosed volume; the same ratio
+    :func:`dmipy_analytic.relaxation.surface_to_volume` gives at the diameter ``2R``.
+    """
+    R = np.asarray(radius, dtype=float)
+    if np.any(~np.isfinite(R)) or np.any(R <= 0.0):
+        raise ValueError(f"the radius is a positive finite length, not {radius!r}")
+    return 3.0 / R
+
+
+def short_time_diffusivity(surface_to_volume, D0, t, dims):
+    r"""The universal short-time limit of the apparent diffusivity of water restricted by impermeable walls,
+    ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V) sqrt(D0 t)``: the leading term of an expansion in ``sqrt(t)``,
+    valid while the rms displacement ``sqrt(2 D0 t)`` is small against the pore size.
+
+    Parameters
+    ----------
+    surface_to_volume : float or array_like
+        The pore's ratio of wall area to volume S/V, 1/m (:func:`plane_surface_to_volume`,
+        :func:`cylinder_surface_to_volume`, :func:`sphere_surface_to_volume`).
+    D0 : float or array_like
+        The free (unrestricted) diffusivity, m^2/s.
+    t : float or array_like
+        The diffusion time, s.
+    dims : {1, 2, 3}
+        The dimension of the pore: 1 for the plane (the slab), 2 for the cylinder, 3 for the sphere.
+
+    Returns
+    -------
+    float or array_like
+        The ratio ``D(t)/D0`` (dimensionless); the apparent diffusivity itself is ``D0`` times the result.
+        At ``t = 0`` the ratio is exactly 1 (free diffusion).
+
+    Assumes impermeable walls without surface relaxivity and a diffusion time short enough that only the
+    leading term of the expansion matters. Source: Mitra PP, Sen S, Schwartz LM, Le Doussal P (1992),
+    Phys. Rev. Lett. 69:3863-3866, doi:10.1103/PhysRevLett.69.3863.
+    """
+    if dims not in (1, 2, 3):
+        raise ValueError(f"dims is the pore's dimension -- 1 (plane), 2 (cylinder) or 3 (sphere) -- not {dims!r}")
+    sv = np.asarray(surface_to_volume, dtype=float)
+    D0a = np.asarray(D0, dtype=float)
+    ta = np.asarray(t, dtype=float)
+    if np.any(~np.isfinite(sv)) or np.any(sv < 0.0):
+        raise ValueError(f"the surface-to-volume ratio is a non-negative finite number, not {surface_to_volume!r}")
+    if np.any(~np.isfinite(D0a)) or np.any(D0a <= 0.0):
+        raise ValueError(f"the free diffusivity is a positive finite number, not {D0!r}")
+    if np.any(~np.isfinite(ta)) or np.any(ta < 0.0):
+        raise ValueError(f"the diffusion time is a non-negative finite number, not {t!r}")
+    return 1.0 - (4.0 / (3.0 * dims * np.sqrt(np.pi))) * sv * np.sqrt(D0a * ta)
 
 
 def _plane_modes_unit(n_max, nr):
