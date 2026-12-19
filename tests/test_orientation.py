@@ -173,14 +173,15 @@ def test_the_upward_recurrence_failure_at_kappa_1_l24_is_gone():
     """The reported case: the coefficient (ratio times the O(1) harmonic) was off by 5e-3 here."""
     got = watson_zonal_ratios(1.0, l_max=24)[12]
     assert abs(got - _quadrature_ratios(1.0)[12]) < 1e-14
-    assert got == pytest.approx(_series_ratio(1.0, 24), rel=1e-12)
+    assert got == pytest.approx(_series_ratio(1.0, 24), rel=1e-12, abs=0)    # abs=0: the default abs=1e-12 would pass a zero
 
 
 @pytest.mark.parametrize("kappa", KAPPAS + (1e-3, 1e-8))
 def test_the_small_ratios_keep_their_relative_accuracy_against_the_exact_series(kappa):
     got = watson_zonal_ratios(kappa, l_max=L_TOP)
     for l in (2, 12, 24, 36, 48):
-        assert got[l // 2] == pytest.approx(_series_ratio(kappa, l), rel=1e-12), (kappa, l)
+        # abs=0: the default absolute tolerance (1e-12) is larger than every ratio down here and would accept a zero
+        assert got[l // 2] == pytest.approx(_series_ratio(kappa, l), rel=1e-12, abs=0), (kappa, l)
 
 
 def test_watson_sh_carries_the_accurate_ratio_at_high_order():
@@ -196,3 +197,38 @@ def test_the_zonal_ratios_hold_to_l48_at_strong_concentration_too(kappa):
     """The downward start must sit higher as kappa grows (the ratios stay near one over ~sqrt(kappa) levels)."""
     np.testing.assert_allclose(watson_zonal_ratios(kappa, l_max=L_TOP), _quadrature_ratios(kappa, panels=64),
                                rtol=1e-12, atol=1e-14)
+
+
+# ---------------------------------------------------------------- the concentration's type does not change the answer
+# The recurrence's working precision must not follow the caller's dtype: a float32 concentration used to run the downward
+# arithmetic in float32, which overflows before the rescale.
+_CONCENTRATION_TYPES = {
+    "python float": float,
+    "float64": np.float64,
+    "float32": np.float32,
+    "float16": np.float16,
+    "0-d float64 array": lambda v: np.asarray(v, dtype=np.float64),
+    "0-d float32 array": lambda v: np.asarray(v, dtype=np.float32),
+}
+
+
+@pytest.mark.parametrize("kappa", (4.0, 700.0))
+@pytest.mark.parametrize("kind", _CONCENTRATION_TYPES)
+def test_the_zonal_ratios_do_not_depend_on_the_concentrations_numpy_type(kind, kappa):
+    k = _CONCENTRATION_TYPES[kind](kappa)           # 4 and 700 are exact in every one of these types
+    exact = float(k)
+    with np.errstate(over="raise", invalid="raise"):
+        got = watson_zonal_ratios(k, l_max=L_TOP)
+    assert got.dtype == np.float64 and np.all(np.isfinite(got))
+    np.testing.assert_array_equal(got, watson_zonal_ratios(exact, l_max=L_TOP))
+    # the degree-two ratio is O(1) here, so the quadrature oracle holds it to 1e-12 relative (the series is too short at 700)
+    assert got[1] == pytest.approx(_quadrature_ratios(exact, panels=64)[1], rel=1e-12, abs=0)
+
+
+@pytest.mark.parametrize("kind", _CONCENTRATION_TYPES)
+def test_watson_sh_does_not_depend_on_the_concentrations_numpy_type(kind):
+    k = _CONCENTRATION_TYPES[kind](4.0)
+    mu = [1.0, 2.0, 2.0]
+    got = watson_sh(mu, k, l_max=8)
+    assert got.dtype == np.float64 and np.all(np.isfinite(got))
+    np.testing.assert_array_equal(got, watson_sh(mu, 4.0, l_max=8))
