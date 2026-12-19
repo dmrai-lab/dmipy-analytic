@@ -251,26 +251,48 @@ def test_long_time_limit_tends_to_form_factor(monkeypatch):
 
 
 # -------------------------------------------------------------------------------------- short-time Mitra limit
-def test_short_time_limit_trends_toward_mitra_surface_to_volume(monkeypatch):
-    """Mitra, Sen, Schwartz & Le Doussal's universal short-time result, now read through the public oracle
-    :func:`short_time_diffusivity` at each shape's OWN dimension -- ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V)
-    sqrt(D0 t)`` with d = 1 (plane), 2 (cylinder), 3 (sphere) -- and with S/V from the public helpers
-    (:func:`plane_surface_to_volume`, :func:`cylinder_surface_to_volume`, :func:`sphere_surface_to_volume`).
-    The result is the leading term of an expansion in ``sqrt(t)``: it is not exact at any finite t, so this
-    checks the one thing it predicts unconditionally -- that the gap between the measured ADC and the formula
-    SHRINKS as t shrinks -- rather than a point tolerance a leading-order formula cannot promise. Modes
-    (16,12) and the same lowered quadrature as the long-time test keep each (build + signal) pair under 2 s.
-    The gap itself is still moving in mode count at these settings (measured: (16,12) against (24,18) agree
-    to 2% at t = 0.2 ms and to 24% at t = 0.05 ms), so this intentionally does not assert a tolerance on the
-    gap itself, only its sign and its monotone shrinkage across the three times -- a method that did not
-    expose the short-time limit at all would show no such trend. Below t ~ 0.05 ms the truncation error grows
-    as t shrinks (fewer modes have decayed) and would mask the approach, so the times stay inside the
-    converged window.
+def _pgse_pulse_factor(r):
+    """The factor by which rectangular PGSE lobes of width ``delta = r Delta`` scale the leading ``sqrt(t)`` wall
+    term of the b-value-normalised ADC: the ``|t - t'|^(3/2)`` wall term integrated against the two lobes,
+    ``[(1+r)^(7/2) + (1-r)^(7/2) - 2 - 2 r^(7/2)]``, over the same integral for the b-value's own normalisation,
+    ``(35/4) r^2 (1 - r/3)`` (Grebenkov's waveform-dependent short-time expansion). 1.0145 at r = 1/20."""
+    return ((1 + r) ** 3.5 + (1 - r) ** 3.5 - 2 - 2 * r ** 3.5) / (8.75 * r * r * (1 - r / 3))
+
+
+def test_pulse_factor_is_the_documented_one():
+    """The pulse-width factor the coefficient test divides by is 1.014509 at ``delta / Delta = 1/20``, and 1 as
+    ``delta -> 0``: the same number the test's plane, where the matrix method is converged, returns."""
+    npt.assert_allclose(_pgse_pulse_factor(0.05), 1.014509, atol=5e-7)
+    npt.assert_allclose(_pgse_pulse_factor(1e-4), 1.0, atol=1e-3)
+
+
+def test_short_time_limit_recovers_mitra_coefficient(monkeypatch):
+    """Mitra, Sen, Schwartz & Le Doussal's universal short-time result (Phys. Rev. Lett. 68, 3555 (1992), Eq. (3)),
+    ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V) sqrt(D0 t) + O(t)``, read through the public oracle at each shape's own
+    dimension (d = 1 plane, 2 cylinder, 3 sphere) with S/V from the public helpers, tests the COEFFICIENT:
+    ``rho(t) = (1 - D_mm(t)/D0) / ((S/V) sqrt(D0 t))`` over ``c = 4/(3 d sqrt(pi))`` must approach 1 as ``t -> 0``.
+    A sign check and a shrinking absolute gap do not test it (a drop twice as large passes both); this does.
+
+    What the matrix ADC measures, and the tolerance:
+
+    * the rectangular PGSE lobes (``delta / Delta = 1/20``, fixed) scale the leading coefficient by the constant
+      :func:`_pgse_pulse_factor` (1.0145); the target is ``c`` times it;
+    * the next order is ``O(t)``, i.e. ``rho / (c f) = 1 + k sqrt(t) + ...``; two times a factor ``sqrt 2`` apart
+      cancel the ``sqrt(t)`` term by Richardson extrapolation to ``t = 0``, which leaves the O(t) remainder of
+      the series (measured 0.4%: plane 0.0%, cylinder 0.4%, sphere 0.4%) -- the test allows 1%;
+    * the matrix method's truncation error GROWS as t shrinks, so the modes are shown converged: the ratio at
+      the shortest time from (24,18) against (32,24) modes must agree to 0.5% (measured 0.3%), and the two
+      times used are the ones where (32,24) is converged (the cylinder at 0.025 ms is still moving at 2%).
+
+    The wrong-coefficient plants: ``2 (1 - D_mm/D0)`` gives an extrapolated ratio of 2.03, half the drop 0.51.
     """
     monkeypatch.setattr(mm, "RADIAL_NODES", 600)
     monkeypatch.setattr(mm, "ANGULAR_NODES", 384)
+    f = _pgse_pulse_factor(1.0 / 20.0)
+    times = (0.20e-3, 0.10e-3, 0.05e-3)
 
-    def measured_adc_over_d0(mp, t):
+    def drop_ratio(mp, t, d, s_over_v):
+        """``(1 - D_mm(t)/D0) / (1 - oracle(t))``: the measured drop over the oracle's drop, 1 for a perfect match."""
         delta = t / 20.0       # narrow relative to the diffusion time
         Delta = t
         b = 2e6                # modest: perturbative, away from kurtosis-regime curvature
@@ -279,25 +301,27 @@ def test_short_time_limit_trends_toward_mitra_surface_to_volume(monkeypatch):
         dt = delta / n_pulse
         n_gap = int(round((Delta - delta) / dt))
         g = np.concatenate([np.full(n_pulse, g_amp), np.zeros(n_gap), np.full(n_pulse, -g_amp)])
-        s = abs(mp.signal(g, dt))
-        return -np.log(s) / b / D0
+        adc = -np.log(abs(mp.signal(g, dt))) / b / D0
+        return (1.0 - adc) / (1.0 - short_time_diffusivity(s_over_v, D0, t, d))
 
     shapes = {"plane": (1, plane_surface_to_volume(A)),
               "cylinder": (2, cylinder_surface_to_volume(A)),
               "sphere": (3, sphere_surface_to_volume(A))}
     for shape, (d, s_over_v) in shapes.items():
-        mp = MatrixPore(shape, 2 * A, D0, n_modes=_modes(shape, (16, 12)))
-        gaps = []
-        for t in (0.20e-3, 0.10e-3, 0.05e-3):
-            gap = measured_adc_over_d0(mp, t) - short_time_diffusivity(s_over_v, D0, t, d)
-            assert gap < 0, f"{shape}: expected the restricted ADC below Mitra's at t={t}"
-            gaps.append(gap)
-        assert abs(gaps[1]) < abs(gaps[0]), (
-            f"{shape}: the gap to Mitra's short-time prediction did not shrink from t=0.20 ms "
-            f"({gaps[0]:+.4f}) to t=0.10 ms ({gaps[1]:+.4f})")
-        assert abs(gaps[2]) < abs(gaps[1]), (
-            f"{shape}: the gap to Mitra's short-time prediction did not shrink from t=0.10 ms "
-            f"({gaps[1]:+.4f}) to t=0.05 ms ({gaps[2]:+.4f})")
+        mp = MatrixPore(shape, 2 * A, D0, n_modes=_modes(shape, (32, 24)))
+        rho = [drop_ratio(mp, t, d, s_over_v) / f for t in times]
+        # the drop approaches the oracle's from above, so the ratio shrinks with t (it would not for a wrong power of t)
+        assert rho[0] > rho[1] > rho[2] > 1.0 - 1e-3, f"{shape}: the normalised drops {rho} are not approaching 1"
+        # Richardson: rho(s) = a + k s with s = sqrt(t); the last two times are a factor sqrt 2 apart in s
+        a = (rho[2] - rho[1] / np.sqrt(2.0)) / (1.0 - 1.0 / np.sqrt(2.0))
+        assert abs(a - 1.0) < 0.01, (
+            f"{shape}: the t -> 0 coefficient is {a:.4f} times 4/(3 d sqrt(pi)) (times the pulse factor {f:.4f}), "
+            f"not 1 within 1%; normalised drops at {times}: {rho}")
+        # the matrix method's mode count: the shortest time must not move with the modes
+        mp_lo = MatrixPore(shape, 2 * A, D0, n_modes=_modes(shape, (24, 18)))
+        rho_lo = drop_ratio(mp_lo, times[2], d, s_over_v) / f
+        assert abs(rho_lo - rho[2]) < 0.005 * rho[2], (
+            f"{shape}: not converged in modes at t={times[2]}: (24,18) {rho_lo:.4f} against (32,24) {rho[2]:.4f}")
 
 
 # ----------------------------------------------------------------------------- the public short-time oracle
@@ -368,6 +392,85 @@ def test_short_time_diffusivity_refuses_unphysical_inputs_by_name():
         cylinder_surface_to_volume(-3.0e-6)
     with pytest.raises(ValueError, match="radius"):
         sphere_surface_to_volume(0.0)
+
+
+@pytest.mark.parametrize("dims", [np.array([1, 2]), np.array(2), True, np.True_, 2.0, 2.5, "2", None, (1, 2)],
+                         ids=["array", "0d-array", "bool", "np-bool", "float", "fraction", "str", "none", "tuple"])
+def test_dimension_refuses_invalid_scalar_type_or_shape_by_name(dims):
+    """``dims`` is a scalar integer 1, 2 or 3: an array (NumPy's ambiguous-truth error would not name it), a bool
+    (``True == 1``), a float, a string, None and a tuple are each refused with a ValueError naming ``dims``."""
+    with pytest.raises(ValueError, match="dims"):
+        short_time_diffusivity(4.2e5, 1.7e-9, 9.0e-5, dims)
+
+
+@pytest.mark.parametrize("dims", [1, 2, 3, np.int64(2), np.int32(3)])
+def test_dimension_accepts_scalar_integers(dims):
+    """The refusals above do not cost the honest inputs: Python and NumPy integers 1, 2, 3 are accepted."""
+    assert 0.0 < short_time_diffusivity(4.2e5, 1.7e-9, 9.0e-5, dims) < 1.0
+
+
+@pytest.mark.parametrize("bad", ["bad", "1e-9", True, 1j, None, [1.0, "x"]],
+                         ids=["word", "numeral-string", "bool", "complex", "none", "mixed-list"])
+def test_malformed_diffusivity_refuses_by_name(bad):
+    """``D0`` that is not a real number (a string, even a numeral, a bool, a complex, None) is refused by a
+    ValueError naming ``D0``, not by a conversion error from inside NumPy."""
+    with pytest.raises(ValueError, match="D0"):
+        short_time_diffusivity(4.2e5, bad, 9.0e-5, 3)
+
+
+@pytest.mark.parametrize("which", ["surface_to_volume", "t"])
+def test_malformed_surface_and_time_refuse_by_name(which):
+    """The same refusal, by name, for a non-numeric surface-to-volume ratio and diffusion time."""
+    args = {"surface_to_volume": 4.2e5, "t": 9.0e-5}
+    args[which] = "bad"
+    with pytest.raises(ValueError, match=which):
+        short_time_diffusivity(args["surface_to_volume"], 1.7e-9, args["t"], 3)
+
+
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_zero_surface_to_volume_is_free_diffusion(d):
+    """A pore with no wall (``S/V = 0``) is accepted and is free diffusion: the ratio is exactly 1 at every
+    time, for a scalar and for an array (the documented boundary of "non-negative")."""
+    assert short_time_diffusivity(0.0, 1.7e-9, 9.0e-5, d) == 1.0
+    npt.assert_array_equal(short_time_diffusivity(np.zeros(3), 1.7e-9, np.array([0.0, 1e-5, 9e-5]), d), np.ones(3))
+
+
+@pytest.mark.parametrize("bad_t", [np.nan, np.inf, -np.inf, np.array([1e-5, np.nan]), np.array([1e-5, np.inf])],
+                         ids=["nan", "inf", "-inf", "array-nan", "array-inf"])
+def test_nonfinite_time_refuses_by_name(bad_t):
+    """A NaN or infinite diffusion time (alone or inside an array) is refused by name -- not returned as a NaN
+    or -inf ratio that would flow on silently."""
+    with pytest.raises(ValueError, match="diffusion time"):
+        short_time_diffusivity(4.2e5, 1.7e-9, bad_t, 3)
+
+
+@pytest.mark.parametrize("which", ["surface_to_volume", "D0"])
+def test_nonfinite_surface_and_diffusivity_refuse_by_name(which):
+    """NaN and infinity in the surface-to-volume ratio and the free diffusivity are refused by name too."""
+    for bad in (np.nan, np.inf):
+        args = {"surface_to_volume": 4.2e5, "D0": 1.7e-9}
+        args[which] = bad
+        with pytest.raises(ValueError, match=which):
+            short_time_diffusivity(args["surface_to_volume"], args["D0"], 9.0e-5, 3)
+
+
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_time_arrays_broadcast_elementwise(d):
+    """An array of times gives an array of ratios, each equal to the scalar call at that time (the first element
+    is not reused), with the shape of the broadcast of the inputs: times against a scalar ``S/V``, and an ``S/V``
+    array against a scalar time."""
+    sv, d0 = 4.2e5, 1.7e-9
+    times = np.array([0.0, 1.0e-5, 4.0e-5, 9.0e-5])
+    out = short_time_diffusivity(sv, d0, times, d)
+    assert out.shape == times.shape
+    npt.assert_allclose(out, [short_time_diffusivity(sv, d0, float(t), d) for t in times], rtol=1e-15)
+    # the drop goes as sqrt(t): at 4x and 9x the time of the second entry it is 2x and 3x as large
+    drop = 1.0 - out
+    npt.assert_allclose(drop[2:] / drop[1], [2.0, 3.0], rtol=1e-12)
+    svs = np.array([1.0e5, 2.0e5, 4.0e5]).reshape(3, 1)
+    grid = short_time_diffusivity(svs, d0, times, d)
+    assert grid.shape == (3, 4)
+    npt.assert_allclose(1.0 - grid[:, 3], svs[:, 0] * (1.0 - out[3]) / sv, rtol=1e-12)
 
 
 # ===================================================================== the GPA and physical validations

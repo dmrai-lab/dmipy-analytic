@@ -208,6 +208,18 @@ def sphere_surface_to_volume(radius):
     return 3.0 / R
 
 
+def _real_array(name, value):
+    """``value`` as a float array, refused BY NAME unless it is a real number or array of real numbers (a string,
+    a bool, a complex or an object array is not a physical value and is not converted)."""
+    try:
+        arr = np.asarray(value)
+    except (TypeError, ValueError):
+        arr = np.asarray(value, dtype=object)
+    if arr.dtype.kind not in "iuf":
+        raise ValueError(f"{name} is a real number or array of real numbers, not {value!r}")
+    return arr.astype(float)
+
+
 def short_time_diffusivity(surface_to_volume, D0, t, dims):
     r"""The universal short-time limit of the apparent diffusivity of water restricted by impermeable walls,
     ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V) sqrt(D0 t)``: the leading term of an expansion in ``sqrt(t)``,
@@ -233,19 +245,25 @@ def short_time_diffusivity(surface_to_volume, D0, t, dims):
 
     Assumes impermeable walls without surface relaxivity and a diffusion time short enough that only the
     leading term of the expansion matters. Source: Mitra PP, Sen S, Schwartz LM, Le Doussal P (1992),
-    Phys. Rev. Lett. 69:3863-3866, doi:10.1103/PhysRevLett.69.3863.
+    Phys. Rev. Lett. 68:3555-3558, doi:10.1103/PhysRevLett.68.3555, Eq. (3) ("Diffusion propagator as a probe of the
+    structure of porous media"). The expansion is for the trace of the displacement covariance; a fixed-axis
+    diffusivity has the same leading coefficient when the squared projection of the wall normal on that axis
+    averages to ``1/d`` over the wall, as it does for the plane along its normal and for a cylinder or a sphere
+    along any transverse axis.
     """
-    if dims not in (1, 2, 3):
-        raise ValueError(f"dims is the pore's dimension -- 1 (plane), 2 (cylinder) or 3 (sphere) -- not {dims!r}")
-    sv = np.asarray(surface_to_volume, dtype=float)
-    D0a = np.asarray(D0, dtype=float)
-    ta = np.asarray(t, dtype=float)
+    if isinstance(dims, (bool, np.bool_)) or not isinstance(dims, (int, np.integer)) or dims not in (1, 2, 3):
+        raise ValueError(f"dims is the pore's dimension, a scalar integer -- 1 (plane), 2 (cylinder) or 3 (sphere) "
+                         f"-- not {dims!r}")
+    sv = _real_array("surface_to_volume (the surface-to-volume ratio)", surface_to_volume)
+    D0a = _real_array("D0 (the free diffusivity)", D0)
+    ta = _real_array("t (the diffusion time)", t)
     if np.any(~np.isfinite(sv)) or np.any(sv < 0.0):
-        raise ValueError(f"the surface-to-volume ratio is a non-negative finite number, not {surface_to_volume!r}")
+        raise ValueError(f"surface_to_volume, the surface-to-volume ratio, is a non-negative finite number, "
+                         f"not {surface_to_volume!r}")
     if np.any(~np.isfinite(D0a)) or np.any(D0a <= 0.0):
-        raise ValueError(f"the free diffusivity is a positive finite number, not {D0!r}")
+        raise ValueError(f"D0, the free diffusivity, is a positive finite number, not {D0!r}")
     if np.any(~np.isfinite(ta)) or np.any(ta < 0.0):
-        raise ValueError(f"the diffusion time is a non-negative finite number, not {t!r}")
+        raise ValueError(f"t, the diffusion time, is a non-negative finite number, not {t!r}")
     return 1.0 - (4.0 / (3.0 * dims * np.sqrt(np.pi))) * sv * np.sqrt(D0a * ta)
 
 
