@@ -165,18 +165,18 @@ def _series_ratio(kappa, l, terms=330):
 def test_the_zonal_ratios_match_the_quadrature_oracle_to_l48(kappa):
     got = watson_zonal_ratios(kappa, l_max=L_TOP)
     ref = _quadrature_ratios(kappa)
-    # 1e-12 relative, with the quadrature's own absolute floor (1e-15 of J_0) for the ratios far below it
-    np.testing.assert_allclose(got, ref, rtol=1e-12, atol=1e-15)
+    # 1e-12 relative, with the quadrature's own rounding floor (1e-14 of J_0, measured 6e-15) for the ratios far below it
+    np.testing.assert_allclose(got, ref, rtol=1e-12, atol=1e-14)
 
 
 def test_the_upward_recurrence_failure_at_kappa_1_l24_is_gone():
     """The reported case: the coefficient (ratio times the O(1) harmonic) was off by 5e-3 here."""
     got = watson_zonal_ratios(1.0, l_max=24)[12]
-    assert abs(got - _quadrature_ratios(1.0)[12]) < 1e-15
+    assert abs(got - _quadrature_ratios(1.0)[12]) < 1e-14
     assert got == pytest.approx(_series_ratio(1.0, 24), rel=1e-12)
 
 
-@pytest.mark.parametrize("kappa", KAPPAS)
+@pytest.mark.parametrize("kappa", KAPPAS + (1e-3, 1e-8))
 def test_the_small_ratios_keep_their_relative_accuracy_against_the_exact_series(kappa):
     got = watson_zonal_ratios(kappa, l_max=L_TOP)
     for l in (2, 12, 24, 36, 48):
@@ -188,4 +188,11 @@ def test_watson_sh_carries_the_accurate_ratio_at_high_order():
     mu = np.r_[1., 2., 2.] / 3.0
     ref = np.repeat(_quadrature_ratios(1.0), [2 * l + 1 for l in range(0, L_TOP + 1, 2)])
     want = real_sh(L_TOP, mu[None, :])[0] * ref
-    np.testing.assert_allclose(watson_sh(mu, 1.0, l_max=L_TOP), want, rtol=0, atol=1e-15)
+    np.testing.assert_allclose(watson_sh(mu, 1.0, l_max=L_TOP), want, rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize("kappa", (150.0, 300.0, 700.0))
+def test_the_zonal_ratios_hold_to_l48_at_strong_concentration_too(kappa):
+    """The downward start must sit higher as kappa grows (the ratios stay near one over ~sqrt(kappa) levels)."""
+    np.testing.assert_allclose(watson_zonal_ratios(kappa, l_max=L_TOP), _quadrature_ratios(kappa, panels=64),
+                               rtol=1e-12, atol=1e-14)
