@@ -266,7 +266,7 @@ def test_pulse_factor_is_the_documented_one():
     npt.assert_allclose(_pgse_pulse_factor(1e-4), 1.0, atol=1e-3)
 
 
-def test_short_time_limit_recovers_mitra_coefficient(monkeypatch):
+def test_short_time_limit_trends_toward_mitra_surface_to_volume(monkeypatch):
     """Mitra, Sen, Schwartz & Le Doussal's universal short-time result (Phys. Rev. Lett. 68, 3555 (1992), Eq. (3)),
     ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V) sqrt(D0 t) + O(t)``, read through the public oracle at each shape's own
     dimension (d = 1 plane, 2 cylinder, 3 sphere) with S/V from the public helpers, tests the COEFFICIENT:
