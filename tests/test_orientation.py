@@ -123,3 +123,69 @@ def test_the_partition_function_is_the_integral_over_the_sphere():
         return np.exp(-k1 * s2 * np.cos(phi) ** 2 - k2 * s2 * np.sin(phi) ** 2) * np.sin(theta)
     Z_ref, _ = quad.dblquad(integrand, 0, np.pi, 0, 2 * np.pi, epsabs=1e-8, epsrel=1e-8)
     assert abs(bingham_normalization(k1, k2) - Z_ref) / Z_ref < 1e-7
+
+
+# ---------------------------------------------------------------- the zonal ratios to high order at weak dispersion
+# Oracle 1: the normalised Watson density integrated against P_l by composite Gauss-Legendre (the density is even, so
+# only [0, 1] is integrated, in 16 panels of 24 nodes; the weight is exp(kappa (t^2 - 1)), which cannot overflow).
+# Oracle 2: the exact power series of J_l(kappa) in rational arithmetic, which keeps full relative accuracy where the
+# quadrature has hit its absolute floor (r_l is 1e-29 at kappa = 0.1, l = 24).
+KAPPAS = (0.1, 1.0, 4.0, 16.0, 64.0)
+L_TOP = 48
+
+
+def _quadrature_ratios(kappa, l_top=L_TOP, panels=16, order=24):
+    x, w = np.polynomial.legendre.leggauss(order)
+    edges = np.linspace(0.0, 1.0, panels + 1)
+    t = ((edges[:-1, None] + edges[1:, None]) / 2 + np.diff(edges)[:, None] / 2 * x).ravel()
+    wt = (np.diff(edges)[:, None] / 2 * w).ravel() * np.exp(kappa * (t ** 2 - 1.0))
+    J = np.array([np.dot(wt, special.eval_legendre(l, t)) for l in range(0, l_top + 1, 2)])
+    return J / J[0]
+
+
+def _series_ratio(kappa, l, terms=330):
+    """``J_l / J_0`` from ``J_l = sum_k kappa^k / k! * int_{-1}^{1} t^{2k} P_l dt``, exactly in rationals."""
+    from fractions import Fraction
+    from math import comb, factorial
+
+    def coeffs(n):          # monomial coefficients of P_n, exact: sum_j (-1)^j C(n,j) C(2n-2j,n) t^(n-2j) / 2^n
+        return {n - 2 * j: Fraction((-1) ** j * comb(n, j) * comb(2 * n - 2 * j, n), 2 ** n) for j in range(n // 2 + 1)}
+
+    def J(n):
+        c = coeffs(n)
+        total, kk = Fraction(0), Fraction(kappa)
+        for k in range(terms):
+            total += kk ** k / factorial(k) * sum(a * Fraction(2, 2 * k + p + 1) for p, a in c.items())
+        return total
+
+    return float(J(l) / J(0))
+
+
+@pytest.mark.parametrize("kappa", KAPPAS)
+def test_the_zonal_ratios_match_the_quadrature_oracle_to_l48(kappa):
+    got = watson_zonal_ratios(kappa, l_max=L_TOP)
+    ref = _quadrature_ratios(kappa)
+    # 1e-12 relative, with the quadrature's own absolute floor (1e-15 of J_0) for the ratios far below it
+    np.testing.assert_allclose(got, ref, rtol=1e-12, atol=1e-15)
+
+
+def test_the_upward_recurrence_failure_at_kappa_1_l24_is_gone():
+    """The reported case: the coefficient (ratio times the O(1) harmonic) was off by 5e-3 here."""
+    got = watson_zonal_ratios(1.0, l_max=24)[12]
+    assert abs(got - _quadrature_ratios(1.0)[12]) < 1e-15
+    assert got == pytest.approx(_series_ratio(1.0, 24), rel=1e-12)
+
+
+@pytest.mark.parametrize("kappa", KAPPAS)
+def test_the_small_ratios_keep_their_relative_accuracy_against_the_exact_series(kappa):
+    got = watson_zonal_ratios(kappa, l_max=L_TOP)
+    for l in (2, 12, 24, 36, 48):
+        assert got[l // 2] == pytest.approx(_series_ratio(kappa, l), rel=1e-12), (kappa, l)
+
+
+def test_watson_sh_carries_the_accurate_ratio_at_high_order():
+    from dmipy_analytic.harmonics import real_sh
+    mu = np.r_[1., 2., 2.] / 3.0
+    ref = np.repeat(_quadrature_ratios(1.0), [2 * l + 1 for l in range(0, L_TOP + 1, 2)])
+    want = real_sh(L_TOP, mu[None, :])[0] * ref
+    np.testing.assert_allclose(watson_sh(mu, 1.0, l_max=L_TOP), want, rtol=0, atol=1e-15)
