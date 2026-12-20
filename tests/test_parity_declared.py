@@ -230,6 +230,36 @@ def test_a_non_float_declaration_is_refused_by_key(tmp_path, reference, new):
     assert parity.compare(before, after, "g")[0] == "DIFFERENT"
 
 
+# ------------------------------------------------------------------------------------------------ exact tolerance
+def _declared_pair(tmp_path, reference, new, rtol=1e-13):
+    _write_record(tmp_path / "before", {"x": np.array([reference])})
+    _write_record(tmp_path / "after", {"x": np.array([new])})
+    declared = _declare(tmp_path / "before", ["x"], rtol=rtol)
+    return parity.compare(tmp_path / "before", tmp_path / "after", "g", declared)[0]
+
+
+def test_the_tolerance_is_decided_exactly_among_subnormals(tmp_path):
+    """A true relative error of 1/9e12 = 1.11e-13 exceeds 1e-13, though ``rtol * abs(ref)`` rounds up to one ulp."""
+    u = float.fromhex("0x0.0000000000001p-1022")
+    assert _declared_pair(tmp_path, 9000000000000 * u, 9000000000001 * u) == "DIFFERENT"
+
+
+def test_a_change_just_inside_the_tolerance_passes_at_a_normal_magnitude(tmp_path):
+    ref = 1.0
+    new = ref + 450 * 2.0 ** -52                        # 450 ulp = 9.99e-14 < 1e-13
+    assert _declared_pair(tmp_path, ref, new) == "identical"
+
+
+def test_a_change_just_outside_the_tolerance_fails_at_a_normal_magnitude(tmp_path):
+    new = 1.0 + 451 * 2.0 ** -52                        # 451 ulp = 1.0015e-13 > 1e-13
+    assert _declared_pair(tmp_path, 1.0, new) == "DIFFERENT"
+
+
+def test_a_zero_reference_requires_exactly_zero(tmp_path):
+    assert _declared_pair(tmp_path, 0.0, 5e-324) == "DIFFERENT"
+    assert _declared_pair(tmp_path, 0.0, 0.0) == "identical"
+
+
 def test_changelog_notes_the_low_order_watson_correction():
     unreleased = (HERE.parent / "CHANGELOG.md").read_text().split("## [Unreleased]", 1)[1].split("\n## ", 1)[0]
     assert "`kappa = 0.5`, `l = 8`" in unreleased

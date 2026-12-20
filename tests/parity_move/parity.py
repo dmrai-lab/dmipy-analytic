@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from fractions import Fraction
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -250,6 +251,14 @@ def _validate_declarations(declared, known_groups):
     return None
 
 
+def _ratio(delta, r):
+    """``delta / |r|`` as a float for the message (infinite for a zero reference or beyond the float range)."""
+    try:
+        return float(delta / abs(r)) if r else math.inf
+    except OverflowError:
+        return math.inf
+
+
 def _declared_diffs(k, entry_new, arr_new, committed_dir, group, rtol):
     """Differences of the declared array ``k`` from the committed reference: its kind, dtype and shape must be the
     committed ones and every element within ``rtol`` of it (relative to the committed element, so a zero stays zero)."""
@@ -263,17 +272,23 @@ def _declared_diffs(k, entry_new, arr_new, committed_dir, group, rtol):
             {x: entry_new.get(x) for x in ("kind", "dtype", "shape")}:
         return [f"{k}: declared, but its kind, dtype or shape is not the committed reference's"]
     n, ref = arr_new, c["arrays"][k]
-    ok = (np.isnan(n) & np.isnan(ref)) | (n == ref)
+    ok = np.array((np.isnan(n) & np.isnan(ref)) | (n == ref))
     finite = np.isfinite(n) & np.isfinite(ref)
-    dtype = np.result_type(ref.dtype, np.float64)
-    finite_ref = ref[finite].astype(dtype, copy=False)
-    with np.errstate(over="ignore", divide="ignore"):
-        delta = np.abs(n[finite].astype(dtype, copy=False) - finite_ref)
-        ok[finite] |= delta <= rtol * np.abs(finite_ref)
-        if ok.all():
-            return []
-        bad_finite = ~ok[finite]
-        worst = np.inf if not ok[~finite].all() else np.max(delta[bad_finite] / np.abs(finite_ref[bad_finite]))
+    # Exact arithmetic: |new - ref| <= rtol * |ref| decided on Fractions of the floats (rounding in float arithmetic
+    # admits changes just beyond the tolerance, notably among subnormals). The declared arrays are small.
+    exact_rtol = Fraction(rtol)
+    worst = 0.0
+    for i in np.flatnonzero(finite):
+        r, v = Fraction(float(ref.flat[i])), Fraction(float(n.flat[i]))
+        delta = abs(v - r)
+        if delta <= exact_rtol * abs(r):
+            ok.flat[i] = True
+        else:
+            worst = max(worst, _ratio(delta, r))
+    if ok.all():
+        return []
+    if not ok[~finite].all():
+        worst = np.inf
     return [f"{k}: declared change beyond its tolerance {rtol:g}: {int((~ok).sum())} of {ok.size} elements, worst "
             f"relative difference from the committed reference {worst:g}"]
 
