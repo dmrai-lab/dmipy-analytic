@@ -39,6 +39,9 @@ def watson_zonal_ratios(kappa, l_max=8):
     asymptotic r_l ~ 1 - l(l+1)/(4 kappa) is used (rel. error O(1/kappa^2)).
     """
     need("scipy.special")          # the recurrence itself is numpy-only; the form keeps asking for the special extra
+    # the working precision is float64 whatever the caller's type: in float32 the downward arithmetic overflows before
+    # the rescale (and the 700 threshold does not survive the cast); float() also takes numpy scalars and 0-d arrays
+    kappa = float(kappa)
     n_levels = l_max // 2 + 1
     r = np.zeros(n_levels)
     r[0] = 1.0
