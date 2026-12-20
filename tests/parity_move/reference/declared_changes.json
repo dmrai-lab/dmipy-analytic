@@ -8,6 +8,11 @@
   },
   {
    "group": "g03_orientation",
+   "key": "watson_sh/0/1000.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which for kappa above 700 now come from the recurrence or the 13-term large-kappa series instead of the two-term large-kappa expansion (the basis values are unchanged); new maximum relative error against the 50-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
    "key": "watson_sh/0/128.0",
    "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
   },
@@ -25,6 +30,11 @@
    "group": "g03_orientation",
    "key": "watson_sh/1/0.5",
    "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/1/1000.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which for kappa above 700 now come from the recurrence or the 13-term large-kappa series instead of the two-term large-kappa expansion (the basis values are unchanged); new maximum relative error against the 50-digit reference is at most 1e-14"
   },
   {
    "group": "g03_orientation",
@@ -48,6 +58,11 @@
   },
   {
    "group": "g03_orientation",
+   "key": "watson_sh/2/1000.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which for kappa above 700 now come from the recurrence or the 13-term large-kappa series instead of the two-term large-kappa expansion (the basis values are unchanged); new maximum relative error against the 50-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
    "key": "watson_sh/2/128.0",
    "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
   },
@@ -65,6 +80,11 @@
    "group": "g03_orientation",
    "key": "watson_sh/3/0.5",
    "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/3/1000.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which for kappa above 700 now come from the recurrence or the 13-term large-kappa series instead of the two-term large-kappa expansion (the basis values are unchanged); new maximum relative error against the 50-digit reference is at most 1e-14"
   },
   {
    "group": "g03_orientation",
@@ -123,6 +143,16 @@
   },
   {
    "group": "g03_orientation",
+   "key": "watson_zonal_ratios/2000.0/16",
+   "reason": "the ratios above the old kappa = 700 switch now come from the recurrence or the 13-term large-kappa series (above max(700, l_top (l_top + 1))) instead of the two-term expansion, which was off by up to 63 percent; new maximum relative error against the 50-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/2000.0/8",
+   "reason": "the ratios above the old kappa = 700 switch now come from the recurrence or the 13-term large-kappa series (above max(700, l_top (l_top + 1))) instead of the two-term expansion, which was off by up to 63 percent; new maximum relative error against the 50-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
    "key": "watson_zonal_ratios/699.0/16",
    "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
   },
@@ -130,6 +160,16 @@
    "group": "g03_orientation",
    "key": "watson_zonal_ratios/699.0/8",
    "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/701.0/16",
+   "reason": "the ratios above the old kappa = 700 switch now come from the recurrence or the 13-term large-kappa series (above max(700, l_top (l_top + 1))) instead of the two-term expansion, which was off by up to 63 percent; new maximum relative error against the 50-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/701.0/8",
+   "reason": "the ratios above the old kappa = 700 switch now come from the recurrence or the 13-term large-kappa series (above max(700, l_top (l_top + 1))) instead of the two-term expansion, which was off by up to 63 percent; new maximum relative error against the 50-digit reference is at most 1e-14"
   }
  ]
 }
