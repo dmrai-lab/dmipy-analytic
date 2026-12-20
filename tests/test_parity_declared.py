@@ -26,7 +26,7 @@ REFERENCE = PARITY_DIR / "reference"
 ORACLE = HERE / "data" / "watson_ratios" / "reference.json"
 ORACLE_SHA256 = "42b9a89f80fa304023f14bf1dce0c569ec2649e9c4988944fd592d2acc83bec6"
 LARGE_ORACLE = HERE / "data" / "watson_large_kappa" / "reference.json"      # 50 digits, l <= 48, kappa above 700
-LARGE_ORACLE_SHA256 = "f2117c7a542407b97d075fcc494de94e9d9069e8e41d4f2462d35597db204e4f"
+LARGE_ORACLE_SHA256 = "98488cfca5bef47b98e64a695bffc76195b6b29ce88619a88a2ae3e18597457f"
 CEILING = 1e-14                    # the stated criterion: a changed entry's new maximum relative error
 GROUP = "g03_orientation"
 

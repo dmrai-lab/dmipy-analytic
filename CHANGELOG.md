@@ -7,13 +7,15 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 - **`watson_zonal_ratios` and `watson_sh`: correct above `kappa = 700`.** The two-term large-`kappa` expansion used
   there is not accurate just above 700 at high `l` (at `l = 48` it gave 0.160 for a ratio of 0.431, a 63 percent error
-  at the float just above 700; 26 percent at `kappa = 1000`, 0.18 percent at 1e4). The downward recurrence is rescaled
-  as it runs, so it needs no switch at 700: it now serves up to `kappa = 100 l_top (l_top + 1)` (2.35e5 at `l = 48`),
-  with its start placed higher for large `kappa` (the old start was too close to the top level there: 6e-10 error at
-  `kappa = 1e4`). Above that a four-term series in `1/kappa` is used. Against 50-digit quadrature, the worst relative
-  error at `l <= 48` is 6e-14 at the hand-over on the recurrence side and 8e-16 on the series side. Values up to 700 move by
-  at most 1.1e-14 relative (the longer start; checked on 150 concentrations and `l_max` 8, 16, 48); values above 700
-  change (the old ones were wrong by up to 63 percent).
+  at the float just above 700; 26 percent at `kappa = 1000`, 0.18 percent at 1e4). The ratios now come from the
+  downward recurrence, rescaled as it runs (its start is `5 sqrt(kappa)` levels above the top level, where it was
+  `3 sqrt(kappa)`, which lost 6e-10 at `kappa = 1e4`), up to `kappa = max(700, l_top (l_top + 1))` (`l_top` the highest
+  order asked for: 700 up to `l_max = 24`, 2352 at 48) and from a 13-term series in `1/kappa` above it. Against a
+  50-digit reference the worst relative error is 1.4e-14 for every `l <= l_max <= 48` and `kappa` in [0, 1e6], on both
+  sides of the hand-over (the recurrence side; the series side is 1e-16 or better); at `l_max` 96 and 192 sampled
+  points stay below 3.1e-14. Values up to 700 change by at most 3.1e-14 relative (the longer start; the worst error
+  there falls from 2.9e-14 to 7.1e-15; checked on over 200 concentrations and `l_max` 2, 8, 16, 48); values above 700 change
+  (the old ones were wrong by up to 63 percent).
 - **`watson_zonal_ratios` and `watson_sh`: stable at high `l` and small `kappa`.** The upward recurrence lost accuracy
   there (a coefficient error of about 5e-3 at `kappa = 1`, `l = 24`, silently). The ratios now come from a downward
   (Miller) recurrence, accurate to rounding in relative terms for every `l <= 48` and `kappa` from 1e-8 to 700; above

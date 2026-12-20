@@ -17,9 +17,15 @@ import sys
 import mpmath as mp
 import numpy as np
 
-# 7200 and 235200 are where the code hands over from the recurrence to the series for l <= 8 and l <= 48; each with the float above
-KAPPAS = (float(np.nextafter(700.0, 1e9)), 701.0, 1e3, 2e3, 1e4, 1e5, 1e6, 3e6, 1e7, 1e9,
-          7200.0, float(np.nextafter(7200.0, 1e9)), 235200.0, float(np.nextafter(235200.0, 1e9)))
+# The code hands over from the recurrence to the series above max(700, l_top (l_top + 1)): 700 for l_max = 2 and 8,
+# 702 for 26, 1190 for 34 and 2352 for 48; each of those with the float above. 600 (l_max = 2), 7200 (l_max = 8) and
+# 235200 (l_max = 48) are where an earlier version handed over (100 l_top (l_top + 1)), 119000 where it ran the recurrence
+# at l_max = 34 and 229949.33333333334 where it was worst at l_max = 48; 1640 is the worst the recurrence reached.
+HANDOVERS = (600.0, 700.0, 702.0, 1190.0, 2352.0, 7200.0, 235200.0)
+KAPPAS = tuple(sorted({float(np.nextafter(700.0, 1e9)), 701.0, 1e3, 2e3, 1e4, 1e5, 1e6, 3e6, 1e7, 1e9,
+                       1640.0, 119000.0, 229949.33333333334}
+                      | set(HANDOVERS) | {float(np.nextafter(k, 1e9)) for k in HANDOVERS}
+                      | {float(np.nextafter(k, 0.0)) for k in HANDOVERS}))
 L_MAX = 48
 DIGITS = 50
 

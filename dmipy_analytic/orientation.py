@@ -5,10 +5,10 @@ in the real spherical-harmonic basis of :mod:`dmipy_analytic.harmonics`.
 
     c_l^m = Y_l^m(mu) * r_l(kappa),      r_l = J_l(kappa) / J_0(kappa),      J_l(kappa) = int_{-1}^{1} P_l(t) e^{kappa t^2} dt
 
-with the zonal ratios ``r_l`` from a downward (Miller) recurrence (no quadrature, no hyp1f1 overflow; accurate to
-rounding, in relative terms, for every ``l <= 48`` from ``kappa = 1e-8`` to 700), and the
-saddle-point asymptote ``r_l ~ 1 - l(l+1) / (4 kappa)`` past ``kappa = 700``, where the recurrence would overflow
-float64 (relative error ``O(1/kappa^2)``). Assumes ``kappa >= 0`` (a concentrated Watson; the girdle is not here).
+with the zonal ratios ``r_l`` from a downward (Miller) recurrence (no quadrature, no hyp1f1 overflow) and, above
+``max(700, l_top (l_top + 1))``, from the large-``kappa`` series in ``1/kappa`` to its twelfth order. Against a 50-digit
+reference the relative error is at most 1.4e-14 for every ``l <= l_max <= 48`` and ``kappa`` up to 1e6, on both sides of
+the hand-over. Assumes ``kappa >= 0`` (a concentrated Watson; the girdle is not here).
 Source: Kaden, Knosche and Anwander (2007), *Parametric spherical deconvolution*, NeuroImage 37:474-488.
 
 **Bingham.** For ``exp(-k1 (n.e1)^2 - k2 (n.e2)^2)`` in a frame whose third column is the pose axis, the exponent is
@@ -19,7 +19,9 @@ concentrations give the Watson of that concentration. Assumes ``k1, k2 >= 0`` (l
 
 The forms need scipy's special functions (the ``special`` extra), imported inside them.
 """
+import functools
 import math
+from fractions import Fraction
 
 import numpy as np
 from numpy.polynomial.legendre import leggauss
@@ -29,28 +31,83 @@ from ._extras import need
 __all__ = ['watson_zonal_ratios', 'watson_sh', 'bingham_normalization', 'bingham_canonical_sh', 'bingham_sh']
 
 
-# Above kappa = 100 l_top (l_top + 1) the fourth-order large-kappa series is more accurate than the recurrence: the
-# series error is the fifth-order term, which falls like kappa^-5 (7.8e-16 relative at l_top = 48, kappa = 2.4e5, 5.4e-14
-# at 1e5), while the recurrence's rounding error grows slowly with kappa (6e-14 at 2.4e5, 1.7e-13 at 1e6) and its cost
-# like sqrt(kappa). Errors against the 50-digit quadrature of tests/data/watson_large_kappa.
-_ASYMPTOTIC_KAPPA_PER_L = 100.0
+# Where the large-kappa series takes over from the recurrence. The recurrence's rounding error grows slowly with kappa
+# and is scattered from one kappa to the next (about 1e-15 up to kappa = 700, 1e-14 near 2e3, 3e-14 near 4e3, 1e-13 and
+# worse beyond 1e5: it has to run 5 sqrt(kappa) levels); the series' truncation error falls like (l_top (l_top + 1) /
+# kappa)^terms. With 13 terms the series is accurate to rounding (below 1e-16) from kappa = l_top (l_top + 1) on, and
+# for l_max = 2 from 700, so it serves every kappa above max(_SERIES_KAPPA_FLOOR, _SERIES_KAPPA_PER_L * l_top (l_top
+# + 1)): 700 for l_max <= 24, 2352 for l_max = 48. The recurrence then never runs where its error is above 1.4e-14
+# (l <= 48; measured against a 50-digit oracle in tests/test_watson_large_kappa.py).
+_SERIES_KAPPA_FLOOR = 700.0
+_SERIES_KAPPA_PER_L = 1.0
+_SERIES_TERMS = 13          # powers 1/kappa^0 ... 1/kappa^12
+# The recurrence starts this many levels (a constant plus a multiple of sqrt(kappa)) above the top level: the unwanted
+# solution decays like exp(-2 level / sqrt(kappa)), so 5 sqrt(kappa) levels leave a seed error far below rounding,
+# and every level beyond that only adds rounding.
+_START_PAD = 30
+_START_PER_SQRT_KAPPA = 5.0
+
+
+def _series_handover(l_top):
+    """The concentration above which the series is used for orders up to ``l_top``."""
+    return max(_SERIES_KAPPA_FLOOR, _SERIES_KAPPA_PER_L * l_top * (l_top + 1))
+
+
+@functools.lru_cache(maxsize=None)
+def _series_coefficients(n_terms):
+    r"""``C[n][i]``: the coefficient of ``L^i / kappa^n`` in the large-kappa series of ``r_l``, ``L = l (l + 1)``.
+
+    With x = 1 - u, P_l(1 - u) = sum_k (-1)^k prod_{j=1..k} (L - j (j - 1)) / (k!^2 2^k) u^k and the weight
+    exp(kappa (x^2 - 1)) = exp(-2 kappa u) exp(kappa u^2), expanded in powers of kappa u^2, J_l is, term by term
+    through int_0^inf u^n exp(-2 kappa u) du = n! / (2 kappa)^(n+1), the sum over k, m of
+    c_k(L) kappa^m / m! * (k + 2m)! / (2 kappa)^(k + 2m + 1), the term of order kappa^-(k+m+1) (the upper limit of the
+    integral changes it by an exponentially small amount). The ratio to J_0 is taken as a power series in exact
+    rational arithmetic, so each coefficient is a correctly rounded float."""
+    def mul(p, q):
+        out = [Fraction(0)] * (len(p) + len(q) - 1)
+        for i, x in enumerate(p):
+            for j, y in enumerate(q):
+                out[i + j] += x * y
+        return out
+
+    c = []                                              # c_k as polynomials in L
+    poly = [Fraction(1)]
+    for k in range(n_terms):
+        if k:
+            poly = mul(poly, [Fraction(-k * (k - 1)), Fraction(1)])
+        c.append([x * (-1) ** k / (math.factorial(k) ** 2 * 2 ** k) for x in poly])
+    S = []                                              # S_n(L): J_l's coefficient of kappa^-(n+1)
+    for n in range(n_terms):
+        tot = [Fraction(0)] * (n + 1)
+        for k in range(n + 1):
+            m = n - k
+            f = Fraction(math.factorial(k + 2 * m), math.factorial(m) * 2 ** (k + 2 * m + 1))
+            for i, x in enumerate(c[k]):
+                tot[i] += x * f
+        S.append(tot)
+    # the ratio: R_n = (S_n - sum_{j >= 1} S_j(0) R_{n-j}) / S_0(0)
+    R: list[list[Fraction]] = []
+    for n in range(n_terms):
+        row = list(S[n]) + [Fraction(0)] * (n_terms - len(S[n]))
+        for j in range(1, n + 1):
+            for i, x in enumerate(R[n - j]):
+                row[i] -= S[j][0] * x
+        R.append([x / S[0][0] for x in row])
+    return [[float(x) for x in row] for row in R]
 
 
 def _large_kappa_ratios(kappa, n_levels):
-    r"""``r_l`` for l = 0, 2, ... by the large-kappa series in ``1/kappa``, with ``L = l (l + 1)``:
-
-    r_l = 1 - L/(4k) + L (L - 10)/(32 k^2) + (-13 L/16 + 19 L^2/192 - L^3/384)/k^3
-          + (-391 L/128 + 205 L^2/512 - 23 L^3/1536 + L^4/6144)/k^4 + O(k^-5)
-
-    The series follows from J_l = int_0^1 P_l(x) exp(kappa x^2) dx with x = 1 - u: P_l expanded in u, exp(kappa x^2)
-    in powers of kappa u^2 against exp(-2 kappa u), integrated term by term (the coefficients were derived in exact
-    rational arithmetic and agree with the 50-digit quadrature)."""
+    r"""``r_l`` for l = 0, 2, ... by the large-kappa series in ``1/kappa`` with ``_SERIES_TERMS`` terms
+    (:func:`_series_coefficients`): r_l = 1 - L/(4k) + L (L - 10)/(32 k^2) + ..., ``L = l (l + 1)``."""
     L = np.array([2.0 * m * (2.0 * m + 1.0) for m in range(n_levels)])
     e = 1.0 / kappa
-    return 1.0 + e * (-L / 4.0 + e * (L * (L - 10.0) / 32.0
-                                      + e * (L * (-13.0 / 16.0 + L * (19.0 / 192.0 - L / 384.0))
-                                             + e * L * (-391.0 / 128.0
-                                                        + L * (205.0 / 512.0 + L * (-23.0 / 1536.0 + L / 6144.0))))))
+    r = np.zeros(n_levels)
+    for row in reversed(_series_coefficients(_SERIES_TERMS)):       # Horner in 1/kappa, each coefficient a polynomial in L
+        poly = np.zeros(n_levels)
+        for x in reversed(row):
+            poly = poly * L + x
+        r = r * e + poly
+    return r
 
 
 def watson_zonal_ratios(kappa, l_max=8):
@@ -59,10 +116,12 @@ def watson_zonal_ratios(kappa, l_max=8):
     For a Watson ODF aligned on z the SH coefficients are
     c_l^0 = sqrt((2l+1)/(4 pi)) * r_l.  Only even orders are non-zero.
 
-    The recurrence is rescaled as it runs, so it does not overflow at any concentration, and it holds about 1e-14
-    relative accuracy (4e-15 or better up to kappa = 1e4, 6e-14 at the switch below; against 50-digit quadrature, l <= 48).
-    Above ``kappa = 100 l_top (l_top + 1)`` (2.35e5 at l = 48) the large-kappa series in 1/kappa is used instead, to
-    its fourth order (:func:`_large_kappa_ratios`), which is accurate to 1e-15 there and better beyond.
+    The recurrence is rescaled as it runs, so it does not overflow at any concentration. Above ``kappa = max(700,
+    l_top (l_top + 1))`` (``l_top`` the highest order asked for: 700 for ``l_max <= 24``, 2352 for 48) the large-kappa
+    series in 1/kappa is used instead, to its twelfth order (:func:`_large_kappa_ratios`): it is accurate to rounding
+    (below 1e-16) from there on, where the recurrence's own rounding error has grown to 1e-14 and beyond. Measured
+    against a 50-digit reference, the worst relative error is 1.4e-14 for every ``l <= l_max <= 48`` and ``kappa`` in
+    [0, 1e6] (the recurrence side of the hand-over; the series side 1e-16 or better).
     """
     need("scipy.special")          # the recurrence itself is numpy-only; the form keeps asking for the special extra
     # the working precision is float64 whatever the caller's type: in float32 the downward arithmetic overflows before
@@ -76,14 +135,14 @@ def watson_zonal_ratios(kappa, l_max=8):
         return r
 
     l_top = 2 * (n_levels - 1)
-    if kappa > _ASYMPTOTIC_KAPPA_PER_L * l_top * (l_top + 1):
+    if kappa > _series_handover(l_top):
         return _large_kappa_ratios(kappa, n_levels)
 
     # Miller (downward) recurrence. The upward recurrence for J_l is unstable where r_l is the minimal solution
     # (high l, small kappa: it lost ~5e-3 at kappa = 1, l = 24); run downward, from a start `pad` levels above the
     # top level, the other solution decays and the ratios keep full relative accuracy. The pad grows like sqrt(kappa)
     # because the ratios stay near one over ~sqrt(kappa) levels. Rescaled on the way so nothing over- or underflows.
-    top = n_levels - 1 + 30 + int(8.0 * np.sqrt(kappa))
+    top = n_levels - 1 + _START_PAD + int(_START_PER_SQRT_KAPPA * np.sqrt(kappa))
     J = np.zeros(n_levels)
     j_up, k_up = 0.0, 1.0                                    # (J, K) at level `top`: any start, the error dies out
     for m in range(top - 1, -1, -1):
