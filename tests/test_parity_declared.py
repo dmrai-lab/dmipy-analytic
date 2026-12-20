@@ -3,8 +3,9 @@ Watson entries of ``g03_orientation`` that uses it.
 
 The mechanism: one committed list of keys, each with a reason line, compared with the committed reference to a stated
 relative tolerance instead of with the record taken before; every other key stays identical. The re-baseline: every
-declared Watson entry is within 1e-14 (relative, elementwise) of an 80-digit reference, in the committed reference and
-in the code (``tests/data/watson_ratios/reference.json``, made by ``make_reference.py`` with mpmath)."""
+declared Watson entry is within 1e-14 (relative, elementwise) of a high-precision reference, in the committed reference
+and in the code (``tests/data/watson_ratios/reference.json``, 80 digits, and for kappa above 700
+``tests/data/watson_large_kappa/reference.json``, 50 digits; each made by its ``make_reference.py`` with mpmath)."""
 import hashlib
 import importlib.util
 import json
@@ -24,6 +25,8 @@ PARITY_DIR = HERE / "parity_move"
 REFERENCE = PARITY_DIR / "reference"
 ORACLE = HERE / "data" / "watson_ratios" / "reference.json"
 ORACLE_SHA256 = "42b9a89f80fa304023f14bf1dce0c569ec2649e9c4988944fd592d2acc83bec6"
+LARGE_ORACLE = HERE / "data" / "watson_large_kappa" / "reference.json"      # 50 digits, l <= 48, kappa above 700
+LARGE_ORACLE_SHA256 = "f2117c7a542407b97d075fcc494de94e9d9069e8e41d4f2462d35597db204e4f"
 CEILING = 1e-14                    # the stated criterion: a changed entry's new maximum relative error
 GROUP = "g03_orientation"
 
@@ -274,7 +277,7 @@ def _declared():
 def test_every_declared_change_is_a_watson_entry_of_the_orientation_group_with_a_reason():
     _, reasons, committed = _declared()
     assert committed == REFERENCE
-    assert len(reasons) == 26
+    assert len(reasons) == 34
     assert {g for g, _ in reasons} == {GROUP}
     assert all(k.startswith(("watson_zonal_ratios/", "watson_sh/")) for _, k in reasons)
     assert all(len(r.splitlines()) == 1 for r in reasons.values())
@@ -287,11 +290,16 @@ MUS = [(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.3, -0.4, 0.5), (-2.0, 1.0, 0.5)]   #
 def _oracle():
     assert hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA256
     d = json.loads(ORACLE.read_text())
-    return {float(k): np.array([float(x) for x in v]) for k, v in d["ratios"].items()}
+    ratios = {float(k): np.array([float(x) for x in v]) for k, v in d["ratios"].items()}
+    assert hashlib.sha256(LARGE_ORACLE.read_bytes()).hexdigest() == LARGE_ORACLE_SHA256
+    large = json.loads(LARGE_ORACLE.read_text())["ratios"]
+    # the entries above 700 (701, 1000, 2000), to l = 16 like the others
+    ratios.update({float(k): np.array([float(x) for x in large[k][:9]]) for k in ("701.0", "1000.0", "2000.0")})
+    return ratios
 
 
 def _expected(key, ratios):
-    """The 80-digit expectation of a declared key: the ratios, or the unchanged harmonics times the ratios."""
+    """The 80-digit (50-digit above 700) expectation of a declared key: the ratios, or the unchanged harmonics times the ratios."""
     parts = key.split("/")
     if parts[0] == "watson_zonal_ratios":
         kappa, l_max = float(parts[1]), int(parts[2])
@@ -319,7 +327,7 @@ def _max_relative_error(value, expected):
 
 def test_the_oracle_is_the_committed_file():
     ratios = _oracle()
-    assert sorted(ratios) == [0.5, 2.0, 7.0, 16.0, 128.0, 699.0]
+    assert sorted(ratios) == [0.5, 2.0, 7.0, 16.0, 128.0, 699.0, 701.0, 1000.0, 2000.0]
     assert all(len(r) == 9 and r[0] == 1.0 for r in ratios.values())
 
 

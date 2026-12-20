@@ -29,14 +29,40 @@ from ._extras import need
 __all__ = ['watson_zonal_ratios', 'watson_sh', 'bingham_normalization', 'bingham_canonical_sh', 'bingham_sh']
 
 
+# Above kappa = 100 l_top (l_top + 1) the fourth-order large-kappa series is more accurate than the recurrence: the
+# series error is the fifth-order term, which falls like kappa^-5 (7.8e-16 relative at l_top = 48, kappa = 2.4e5, 5.4e-14
+# at 1e5), while the recurrence's rounding error grows slowly with kappa (6e-14 at 2.4e5, 1.7e-13 at 1e6) and its cost
+# like sqrt(kappa). Errors against the 50-digit quadrature of tests/data/watson_large_kappa.
+_ASYMPTOTIC_KAPPA_PER_L = 100.0
+
+
+def _large_kappa_ratios(kappa, n_levels):
+    r"""``r_l`` for l = 0, 2, ... by the large-kappa series in ``1/kappa``, with ``L = l (l + 1)``:
+
+    r_l = 1 - L/(4k) + L (L - 10)/(32 k^2) + (-13 L/16 + 19 L^2/192 - L^3/384)/k^3
+          + (-391 L/128 + 205 L^2/512 - 23 L^3/1536 + L^4/6144)/k^4 + O(k^-5)
+
+    The series follows from J_l = int_0^1 P_l(x) exp(kappa x^2) dx with x = 1 - u: P_l expanded in u, exp(kappa x^2)
+    in powers of kappa u^2 against exp(-2 kappa u), integrated term by term (the coefficients were derived in exact
+    rational arithmetic and agree with the 50-digit quadrature)."""
+    L = np.array([2.0 * m * (2.0 * m + 1.0) for m in range(n_levels)])
+    e = 1.0 / kappa
+    return 1.0 + e * (-L / 4.0 + e * (L * (L - 10.0) / 32.0
+                                      + e * (L * (-13.0 / 16.0 + L * (19.0 / 192.0 - L / 384.0))
+                                             + e * L * (-391.0 / 128.0
+                                                        + L * (205.0 / 512.0 + L * (-23.0 / 1536.0 + L / 6144.0))))))
+
+
 def watson_zonal_ratios(kappa, l_max=8):
     r"""Zonal harmonic ratios r_l = J_l(kappa) / J_0(kappa) for even l, by a downward (Miller) recurrence.
 
     For a Watson ODF aligned on z the SH coefficients are
     c_l^0 = sqrt((2l+1)/(4 pi)) * r_l.  Only even orders are non-zero.
 
-    For kappa > 700 the direct recurrence overflows float64; the saddle-point
-    asymptotic r_l ~ 1 - l(l+1)/(4 kappa) is used (rel. error O(1/kappa^2)).
+    The recurrence is rescaled as it runs, so it does not overflow at any concentration, and it holds about 1e-14
+    relative accuracy (4e-15 or better up to kappa = 1e4, 6e-14 at the switch below; against 50-digit quadrature, l <= 48).
+    Above ``kappa = 100 l_top (l_top + 1)`` (2.35e5 at l = 48) the large-kappa series in 1/kappa is used instead, to
+    its fourth order (:func:`_large_kappa_ratios`), which is accurate to 1e-15 there and better beyond.
     """
     need("scipy.special")          # the recurrence itself is numpy-only; the form keeps asking for the special extra
     # the working precision is float64 whatever the caller's type: in float32 the downward arithmetic overflows before
@@ -49,17 +75,15 @@ def watson_zonal_ratios(kappa, l_max=8):
     if kappa < 1e-12:
         return r
 
-    if kappa > 700.0:
-        for m in range(1, n_levels):
-            l = 2 * m
-            r[m] = 1.0 - l * (l + 1) / (4.0 * kappa)
-        return r
+    l_top = 2 * (n_levels - 1)
+    if kappa > _ASYMPTOTIC_KAPPA_PER_L * l_top * (l_top + 1):
+        return _large_kappa_ratios(kappa, n_levels)
 
     # Miller (downward) recurrence. The upward recurrence for J_l is unstable where r_l is the minimal solution
     # (high l, small kappa: it lost ~5e-3 at kappa = 1, l = 24); run downward, from a start `pad` levels above the
     # top level, the other solution decays and the ratios keep full relative accuracy. The pad grows like sqrt(kappa)
     # because the ratios stay near one over ~sqrt(kappa) levels. Rescaled on the way so nothing over- or underflows.
-    top = n_levels - 1 + 30 + int(3.0 * np.sqrt(kappa))
+    top = n_levels - 1 + 30 + int(8.0 * np.sqrt(kappa))
     J = np.zeros(n_levels)
     j_up, k_up = 0.0, 1.0                                    # (J, K) at level `top`: any start, the error dies out
     for m in range(top - 1, -1, -1):
