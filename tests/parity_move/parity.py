@@ -1,6 +1,7 @@
 """The engine of the parity record of the forms dmipy-analytic receives (dmrai-lab/dmipy-sim#834): run a group of
 :mod:`calls` under a spelling of :mod:`apis`, flatten what it returns, write it as a record, and compare a record with
-another.
+another. A change a pull request means to make is declared in ``reference/declared_changes.json`` (see
+:func:`load_declared`): every other value must still be identical.
 
 A record is a directory: ``manifest.json`` (the environment it was taken in and the packages' commits) and per group
 ``<group>.json`` (every value: an array's dtype, shape and sha256, a scalar or a string exactly, bytes by their
@@ -198,8 +199,56 @@ def _load(d, group):
     return j
 
 
-def compare(ref_dir, new_dir, group):
-    """``(status, differences)`` of one group: ``identical``, ``DIFFERENT``, ``pending`` or ``failed``."""
+def load_declared(path):
+    """The declared intended changes of ``path`` (JSON): ``{"rtol": r, "changes": [{"group", "key", "reason"}, ...]}``.
+
+    Each change names one key of one group, exactly (no pattern), with the one line saying why it moves. The values
+    of a declared key are no longer compared with the record taken before; they are compared with the committed
+    reference (the directory holding ``path``) to a relative tolerance ``rtol``, elementwise. The tolerance is
+    required, never defaulted. Returns ``(rtol, {(group, key): reason}, committed_dir)``."""
+    path = Path(path)
+    d = json.loads(path.read_text())
+    if "rtol" not in d or not isinstance(d["rtol"], float) or not d["rtol"] > 0:
+        raise ValueError(f"{path}: 'rtol' (a positive float) is required")
+    reasons = {}
+    for c in d["changes"]:
+        group, key, reason = c["group"], c["key"], c["reason"]
+        if any(ch in key for ch in "*?[]"):
+            raise ValueError(f"{path}: {key!r} is a pattern; a declared change names one key")
+        if not reason.strip():
+            raise ValueError(f"{path}: {group}/{key} has no reason")
+        if (group, key) in reasons:
+            raise ValueError(f"{path}: {group}/{key} is declared twice")
+        reasons[(group, key)] = reason
+    return d["rtol"], reasons, path.parent
+
+
+def _declared_diffs(k, entry_new, arr_new, committed_dir, group, rtol):
+    """Differences of the declared array ``k`` from the committed reference: its kind, dtype and shape must be the
+    committed ones and every element within ``rtol`` of it (relative to the committed element, so a zero stays zero)."""
+    import numpy as np
+    c = _load(committed_dir, group)
+    if c.get("status") != "ok" or k not in c["entries"]:
+        return [f"{k}: declared, but not in the committed reference"]
+    ec = c["entries"][k]
+    if entry_new["kind"] != "array" or {x: ec.get(x) for x in ("kind", "dtype", "shape")} != \
+            {x: entry_new.get(x) for x in ("kind", "dtype", "shape")}:
+        return [f"{k}: declared, but its kind, dtype or shape is not the committed reference's"]
+    n, ref = arr_new, c["arrays"][k]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ok = (np.isnan(n) & np.isnan(ref)) | (n == ref) | (np.abs(n - ref) <= rtol * np.abs(ref))
+        if ok.all():
+            return []
+        worst = np.nanmax(np.where(ok, 0.0, np.abs(n - ref) / np.abs(ref)))
+    return [f"{k}: declared change beyond its tolerance {rtol:g}: {int((~ok).sum())} of {ok.size} elements, worst "
+            f"relative difference from the committed reference {worst:g}"]
+
+
+def compare(ref_dir, new_dir, group, declared=None):
+    """``(status, differences)`` of one group: ``identical``, ``DIFFERENT``, ``pending`` or ``failed``.
+
+    ``declared`` is :func:`load_declared`'s result: its keys of this group are compared with the committed reference
+    to its tolerance instead of with ``ref_dir``; every other key must be identical."""
     import numpy as np
     a, b = _load(ref_dir, group), _load(new_dir, group)
     if a.get("status") != "ok":
@@ -208,10 +257,16 @@ def compare(ref_dir, new_dir, group):
         return "pending", [b["reason"]]
     if b.get("status") != "ok":
         return "failed", [b.get("stderr", "")[-3000:]]
+    rtol, reasons, committed_dir = declared if declared else (None, {}, None)
     diffs = []
     ea, eb = a["entries"], b["entries"]
     for k in sorted(set(ea) | set(eb)):
-        if k not in eb:
+        if (group, k) in reasons:
+            if k not in eb:
+                diffs.append(f"{k}: missing")
+            else:
+                diffs += _declared_diffs(k, eb[k], b["arrays"].get(k), committed_dir, group, rtol)
+        elif k not in eb:
             diffs.append(f"{k}: missing")
         elif k not in ea:
             diffs.append(f"{k}: not in the reference")
@@ -219,6 +274,8 @@ def compare(ref_dir, new_dir, group):
             diffs.append(f"{k}: {json.dumps(ea[k])[:300]} != {json.dumps(eb[k])[:300]}")
         elif ea[k]["kind"] == "array" and not np.array_equal(a["arrays"][k], b["arrays"][k], equal_nan=True):
             diffs.append(f"{k}: the arrays differ")
+    stale = sorted(k for g, k in reasons if g == group and k not in eb and k not in ea)
+    diffs += [f"{k}: declared, but in no record" for k in stale]
     return ("identical" if not diffs else "DIFFERENT"), diffs
 
 
@@ -235,8 +292,9 @@ def compare_records(ref_dir, other_dir, groups=None):
     return worst
 
 
-def check(ref_dir, spelling, groups=None, require_all=False, keep=None):
-    """Run the groups under ``spelling`` and compare them with the record in ``ref_dir``; returns the exit status."""
+def check(ref_dir, spelling, groups=None, require_all=False, keep=None, declared=None):
+    """Run the groups under ``spelling`` and compare them with the record in ``ref_dir`` (``declared``: see
+    :func:`compare`); returns the exit status."""
     import calls
     groups = groups or list(calls.GROUPS)
     with tempfile.TemporaryDirectory() as tmp:
@@ -250,7 +308,7 @@ def check(ref_dir, spelling, groups=None, require_all=False, keep=None):
             print("note: the environment differs from the record's:", json.dumps(ref_env["libraries"]), ref_env["cpu"],
                   "vs", json.dumps(new_env["libraries"]), new_env["cpu"])
         for group in groups:
-            status, diffs = compare(ref_dir, new, group)
+            status, diffs = compare(ref_dir, new, group, declared)
             n = len(json.loads((Path(ref_dir) / f"{group}.json").read_text()).get("entries", {}))
             print(f"{group:24s} {status:10s} {n:5d} values")
             for d in diffs[:40]:
