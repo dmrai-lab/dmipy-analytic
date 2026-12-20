@@ -184,7 +184,12 @@ def tensor(b, direction, diffusion_tensor):
 
     Assumes Gaussian diffusion. Source: Basser et al. (1994), Biophys. J. 66:259, with ``B = b n n^T``.
     """
-    return np.exp(-b * np.einsum("mi,ij,mj->m", direction, diffusion_tensor, direction))
+    return np.exp(-b * _directional_diffusivity(np.einsum, direction, diffusion_tensor))
+
+
+def _directional_diffusivity(einsum, direction, diffusion_tensor):
+    """Project the diffusion tensor onto each encoding direction."""
+    return einsum("mi,ij,mj->m", direction, diffusion_tensor, direction)
 
 
 def tensor_btensor(btensor, diffusion_tensor):
