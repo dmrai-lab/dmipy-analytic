@@ -1,0 +1,135 @@
+{
+ "rtol": 1e-13,
+ "changes": [
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/0/0.5",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/0/128.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/0/16.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/0/l12",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/1/0.5",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/1/128.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/1/16.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/1/l12",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/2/0.5",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/2/128.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/2/16.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/2/l12",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/3/0.5",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/3/128.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/3/16.0",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_sh/3/l12",
+   "reason": "the coefficients are the harmonics times the zonal ratios, which now come from the downward recurrence (the basis values are unchanged); new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/0.5/16",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/0.5/8",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/128.0/16",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/128.0/8",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/16.0/16",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/16.0/8",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/2.0/16",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/2.0/8",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/699.0/16",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g03_orientation",
+   "key": "watson_zonal_ratios/699.0/8",
+   "reason": "the zonal ratios come from a downward (Miller) recurrence: the upward one lost accuracy at small kappa and high order; new maximum relative error against the 80-digit reference is at most 1e-14"
+  }
+ ]
+}

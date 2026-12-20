@@ -70,7 +70,9 @@ jobs:
     # tests/parity_move recorded with dmipy-replay and dmipy-sim at the commits before the move (reference/manifest.json
     # names them), then the same calls on this commit, both on this runner (a sum's last bit is the BLAS build's and the
     # CPU's, so a record is compared only with one taken in its own environment). The committed reference is compared
-    # with this runner's record for information. A group whose forms have not moved yet is reported pending.
+    # with this runner's record for information. The keys declared in reference/declared_changes.json (each with its
+    # reason) are the one exception: they are compared with the committed reference to the stated tolerance.
+    # A group whose forms have not moved yet is reported pending.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -91,5 +93,5 @@ jobs:
       - name: Install this commit
         run: pip install --no-deps -e .
       - name: Check this commit against the record
-        run: python tests/parity_move/check_reference.py "$RUNNER_TEMP/before" --require-all
+        run: python tests/parity_move/check_reference.py "$RUNNER_TEMP/before" --require-all --declared tests/parity_move/reference/declared_changes.json
 

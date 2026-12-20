@@ -1,0 +1,345 @@
+"""The parity lane's declared-intended-change mechanism (``tests/parity_move/parity.py``), and the re-baseline of the
+Watson entries of ``g03_orientation`` that uses it.
+
+The mechanism: one committed list of keys, each with a reason line, compared with the committed reference to a stated
+relative tolerance instead of with the record taken before; every other key stays identical. The re-baseline: every
+declared Watson entry is within 1e-14 (relative, elementwise) of an 80-digit reference, in the committed reference and
+in the code (``tests/data/watson_ratios/reference.json``, made by ``make_reference.py`` with mpmath)."""
+import hashlib
+import importlib.util
+import json
+import runpy
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from dmipy_analytic.harmonics import real_sh
+from dmipy_analytic.orientation import watson_sh, watson_zonal_ratios
+
+HERE = Path(__file__).resolve().parent
+PARITY_DIR = HERE / "parity_move"
+REFERENCE = PARITY_DIR / "reference"
+ORACLE = HERE / "data" / "watson_ratios" / "reference.json"
+ORACLE_SHA256 = "42b9a89f80fa304023f14bf1dce0c569ec2649e9c4988944fd592d2acc83bec6"
+CEILING = 1e-14                    # the stated criterion: a changed entry's new maximum relative error
+GROUP = "g03_orientation"
+
+_spec = importlib.util.spec_from_file_location("parity_engine", PARITY_DIR / "parity.py")
+parity = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(parity)
+
+
+# ------------------------------------------------------------------------------------------------ small records
+def _write_record(directory, values, group="g"):
+    """A record of ``values`` as the engine writes it (``parity.encode``, the group's json and npz)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    entries, arrays = parity.encode(values)
+    np.savez_compressed(directory / f"{group}.npz", **arrays)
+    (directory / f"{group}.json").write_text(json.dumps({"status": "ok", "seconds": 0.0, "entries": entries}))
+
+
+def _declare(directory, keys, rtol=1e-13, reason="a reason"):
+    path = directory / "declared_changes.json"
+    path.write_text(json.dumps({"rtol": rtol, "changes": [{"group": "g", "key": k, "reason": reason} for k in keys]}))
+    return parity.load_declared(path)
+
+
+@pytest.fixture
+def lane(tmp_path):
+    """``before`` (the runner's record from the old package), ``committed`` (the re-baselined reference) and a helper to
+    write the record of this commit: ``x`` is the declared key, ``y`` an undeclared one."""
+    x_old = np.array([1.0, 0.5, 1e-3])
+    x_new = x_old * (1 + 3e-15)                       # the intended rounding-level move
+    y = np.array([2.0, 4.0])
+    _write_record(tmp_path / "before", {"x": x_old, "y": y})
+    _write_record(tmp_path / "committed", {"x": x_new, "y": y})
+    declared = _declare(tmp_path / "committed", ["x"])
+
+    def after(**values):
+        _write_record(tmp_path / "after", {"x": x_new, "y": y, **values})
+        return parity.compare(tmp_path / "before", tmp_path / "after", "g", declared)
+
+    return after, x_new, declared
+
+
+# ------------------------------------------------------------------------------------------------ the mechanism
+def test_a_declared_key_within_its_tolerance_is_identical_though_it_differs_from_the_record_before(lane):
+    after, _, _ = lane
+    status, diffs = after()
+    assert (status, diffs) == ("identical", [])
+
+
+def test_without_the_declaration_the_same_change_fails(lane, tmp_path):
+    after, _, _ = lane
+    after()
+    status, diffs = parity.compare(tmp_path / "before", tmp_path / "after", "g")
+    assert status == "DIFFERENT" and diffs[0].startswith("x:")
+
+
+def test_an_undeclared_change_fails(lane):
+    after, x_new, _ = lane
+    status, diffs = after(y=np.array([2.0, 4.0 * (1 + 1e-15)]))             # one ulp-scale move of an undeclared key
+    assert status == "DIFFERENT"
+    assert [d.split(":")[0] for d in diffs] == ["y"]
+
+
+def test_a_declared_key_off_by_more_than_its_tolerance_fails(lane):
+    after, x_new, _ = lane
+    status, diffs = after(x=x_new * (1 + 1e-12))                           # 10x the stated tolerance, 1 element each
+    assert status == "DIFFERENT"
+    assert len(diffs) == 1 and diffs[0].startswith("x: declared change beyond its tolerance")
+
+
+def test_the_tolerance_is_elementwise_relative(lane):
+    after, x_new, _ = lane
+    moved = x_new.copy()
+    moved[2] *= 1 + 1e-12                                                  # only the small element, by a tiny absolute step
+    status, _ = after(x=moved)
+    assert status == "DIFFERENT"
+
+
+def test_a_declared_key_may_not_change_shape_or_dtype(lane):
+    after, x_new, _ = lane
+    assert after(x=x_new[:2])[0] == "DIFFERENT"
+    assert after(x=x_new.astype(np.float32))[0] == "DIFFERENT"
+
+
+def test_a_declared_key_absent_from_the_new_record_fails(lane, tmp_path):
+    _, _, declared = lane
+    _write_record(tmp_path / "after", {"y": np.array([2.0, 4.0])})
+    status, diffs = parity.compare(tmp_path / "before", tmp_path / "after", "g", declared)
+    assert status == "DIFFERENT" and "x: missing" in diffs
+
+
+def test_a_declaration_of_a_key_in_no_record_fails(tmp_path):
+    _write_record(tmp_path / "before", {"y": np.ones(2)})
+    _write_record(tmp_path / "after", {"y": np.ones(2)})
+    declared = _declare(tmp_path, ["gone"])
+    status, diffs = parity.compare(tmp_path / "before", tmp_path / "after", "g", declared)
+    assert status == "DIFFERENT" and "gone: declared, but in no record" in diffs
+
+
+def test_the_declaration_is_per_group(tmp_path):
+    _write_record(tmp_path / "before", {"x": np.ones(2)}, group="other")
+    _write_record(tmp_path / "after", {"x": np.ones(2) * 2}, group="other")
+    declared = _declare(tmp_path, ["x"])                                   # declared for group "g", not "other"
+    assert parity.compare(tmp_path / "before", tmp_path / "after", "other", declared)[0] == "DIFFERENT"
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"key": "x*", "reason": "r"}, "pattern"),
+    ({"key": "x", "reason": " "}, "no reason"),
+])
+def test_the_declaration_names_one_key_with_one_reason(tmp_path, change, message):
+    path = tmp_path / "d.json"
+    path.write_text(json.dumps({"rtol": 1e-13, "changes": [{"group": "g", **change}]}))
+    with pytest.raises(ValueError, match=message):
+        parity.load_declared(path)
+
+
+def test_the_declaration_refuses_a_duplicate_and_a_missing_tolerance(tmp_path):
+    path = tmp_path / "d.json"
+    one = {"group": "g", "key": "x", "reason": "r"}
+    path.write_text(json.dumps({"rtol": 1e-13, "changes": [one, one]}))
+    with pytest.raises(ValueError, match="twice"):
+        parity.load_declared(path)
+    path.write_text(json.dumps({"changes": [one]}))
+    with pytest.raises(ValueError, match="rtol"):
+        parity.load_declared(path)
+
+
+def _run_cli(monkeypatch, before, after, declaration, groups=()):
+    script = PARITY_DIR / "check_reference.py"
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(sys, "argv", [str(script), str(before), *groups, "--require-all", "--declared", str(declaration)])
+    monkeypatch.setitem(sys.modules, "parity", parity)
+    monkeypatch.setattr(parity, "record", lambda out, *_: shutil.copytree(after, out, dirs_exist_ok=True))
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(script), run_name="__main__")
+    return result.value.code
+
+
+@pytest.mark.parametrize("rtol", ["1e999", "NaN", "1.01e-12"])
+def test_invalid_rtol_cannot_mask_a_wrong_watson_coefficient(tmp_path, monkeypatch, capsys, rtol):
+    key = "watson_zonal_ratios/0.5/16"
+    reference = parity._load(REFERENCE, GROUP)["arrays"][key]
+    assert reference[-1] == 3.4207807981053953e-13
+    wrong = reference.copy()
+    wrong[-1] = 4.275975997631744e-13
+    before, after = tmp_path / "before", tmp_path / "after"
+    for path, values in ((before, reference), (after, wrong)):
+        _write_record(path, {key: values}, GROUP)
+        shutil.copyfile(REFERENCE / "manifest.json", path / "manifest.json")
+    declaration = before / "declared_changes.json"
+    changes = json.dumps([{"group": GROUP, "key": key, "reason": "Watson correction"}])
+    declaration.write_text(f'{{"rtol": {rtol}, "changes": {changes}}}')
+    assert _run_cli(monkeypatch, before, after, declaration, [GROUP]) != 0
+    assert "'rtol'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("group", "groups"), [
+    ("g99_typo", ()),
+    (GROUP, ()),
+    ("g09_relaxation", (GROUP,)),
+])
+def test_cli_refuses_unknown_groups_and_missing_keys(tmp_path, monkeypatch, capsys, group, groups):
+    declaration = tmp_path / "declared_changes.json"
+    shutil.copytree(REFERENCE, tmp_path, dirs_exist_ok=True)
+    data = json.loads(declaration.read_text())
+    data["changes"].append({"group": group, "key": "no/such/key", "reason": "review probe"})
+    declaration.write_text(json.dumps(data))
+    assert _run_cli(monkeypatch, REFERENCE, REFERENCE, declaration, groups) != 0
+    assert "no/such/key" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("reference", "new", "expected"), [
+    (np.inf, 1.0, "DIFFERENT"),
+    (np.inf, -np.inf, "DIFFERENT"),
+    (1.0, np.inf, "DIFFERENT"),
+    (np.nan, 1.0, "DIFFERENT"),
+    (np.nan, np.nan, "identical"),
+    (np.inf, np.inf, "identical"),
+    (-np.inf, -np.inf, "identical"),
+])
+def test_declared_nonfinite_values_must_match(tmp_path, reference, new, expected):
+    _write_record(tmp_path / "before", {"x": np.array([reference, 1.0])})
+    _write_record(tmp_path / "after", {"x": np.array([new, 1.0 + 1e-14])})
+    declared = _declare(tmp_path / "before", ["x"])
+    status, diffs = parity.compare(tmp_path / "before", tmp_path / "after", "g", declared)
+    assert status == expected, diffs
+
+
+@pytest.mark.parametrize(("reference", "new"), [
+    (np.array([0], dtype=np.int64), np.array([-9223372036854775808], dtype=np.int64)),
+    (np.array([True]), np.array([False])),
+    (np.array(["old"]), np.array(["new"])),
+    ("old", "new"),
+])
+def test_a_non_float_declaration_is_refused_by_key(tmp_path, reference, new):
+    before, after = tmp_path / "before", tmp_path / "after"
+    _write_record(before, {"x": reference})
+    _write_record(after, {"x": new})
+    declared = _declare(before, ["x"])
+    status, diffs = parity.compare(before, after, "g", declared)
+    assert status == "DIFFERENT"
+    assert diffs == ["x: a declared change requires a floating-point array"]
+    assert parity.compare(before, before, "g") == ("identical", [])
+    assert parity.compare(before, after, "g")[0] == "DIFFERENT"
+
+
+# ------------------------------------------------------------------------------------------------ exact tolerance
+def _declared_pair(tmp_path, reference, new, rtol=1e-13):
+    _write_record(tmp_path / "before", {"x": np.array([reference])})
+    _write_record(tmp_path / "after", {"x": np.array([new])})
+    declared = _declare(tmp_path / "before", ["x"], rtol=rtol)
+    return parity.compare(tmp_path / "before", tmp_path / "after", "g", declared)[0]
+
+
+def test_the_tolerance_is_decided_exactly_among_subnormals(tmp_path):
+    """A true relative error of 1/9e12 = 1.11e-13 exceeds 1e-13, though ``rtol * abs(ref)`` rounds up to one ulp."""
+    u = float.fromhex("0x0.0000000000001p-1022")
+    assert _declared_pair(tmp_path, 9000000000000 * u, 9000000000001 * u) == "DIFFERENT"
+
+
+def test_a_change_just_inside_the_tolerance_passes_at_a_normal_magnitude(tmp_path):
+    ref = 1.0
+    new = ref + 450 * 2.0 ** -52                        # 450 ulp = 9.99e-14 < 1e-13
+    assert _declared_pair(tmp_path, ref, new) == "identical"
+
+
+def test_a_change_just_outside_the_tolerance_fails_at_a_normal_magnitude(tmp_path):
+    new = 1.0 + 451 * 2.0 ** -52                        # 451 ulp = 1.0015e-13 > 1e-13
+    assert _declared_pair(tmp_path, 1.0, new) == "DIFFERENT"
+
+
+def test_a_zero_reference_requires_exactly_zero(tmp_path):
+    assert _declared_pair(tmp_path, 0.0, 5e-324) == "DIFFERENT"
+    assert _declared_pair(tmp_path, 0.0, 0.0) == "identical"
+
+
+def test_changelog_notes_the_low_order_watson_correction():
+    unreleased = (HERE.parent / "CHANGELOG.md").read_text().split("## [Unreleased]", 1)[1].split("\n## ", 1)[0]
+    assert "`kappa = 0.5`, `l = 8`" in unreleased
+    assert "2.19e-7 relative" in unreleased
+
+
+# ------------------------------------------------------------------------------------------------ the committed file
+def _declared():
+    return parity.load_declared(REFERENCE / "declared_changes.json")
+
+
+def test_every_declared_change_is_a_watson_entry_of_the_orientation_group_with_a_reason():
+    _, reasons, committed = _declared()
+    assert committed == REFERENCE
+    assert len(reasons) == 26
+    assert {g for g, _ in reasons} == {GROUP}
+    assert all(k.startswith(("watson_zonal_ratios/", "watson_sh/")) for _, k in reasons)
+    assert all(len(r.splitlines()) == 1 for r in reasons.values())
+
+
+# ------------------------------------------------------------------------------------------------ the criterion
+MUS = [(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.3, -0.4, 0.5), (-2.0, 1.0, 0.5)]   # as in tests/parity_move/calls.py
+
+
+def _oracle():
+    assert hashlib.sha256(ORACLE.read_bytes()).hexdigest() == ORACLE_SHA256
+    d = json.loads(ORACLE.read_text())
+    return {float(k): np.array([float(x) for x in v]) for k, v in d["ratios"].items()}
+
+
+def _expected(key, ratios):
+    """The 80-digit expectation of a declared key: the ratios, or the unchanged harmonics times the ratios."""
+    parts = key.split("/")
+    if parts[0] == "watson_zonal_ratios":
+        kappa, l_max = float(parts[1]), int(parts[2])
+        return ratios[kappa][: l_max // 2 + 1]
+    i = int(parts[1])
+    kappa, l_max = (7.0, 12) if parts[2] == "l12" else (float(parts[2]), 8)
+    mu = np.array(MUS[i])
+    y = real_sh(l_max, (mu / np.linalg.norm(mu))[None, :])[0]
+    return y * np.repeat(ratios[kappa][: l_max // 2 + 1], [2 * l + 1 for l in range(0, l_max + 1, 2)])
+
+
+def _call(key):
+    parts = key.split("/")
+    if parts[0] == "watson_zonal_ratios":
+        return watson_zonal_ratios(float(parts[1]), int(parts[2]))
+    kappa, l_max = (7.0, 12) if parts[2] == "l12" else (float(parts[2]), 8)
+    return watson_sh(np.array(MUS[int(parts[1])]), kappa, l_max=l_max)
+
+
+def _max_relative_error(value, expected):
+    nonzero = expected != 0
+    assert np.array_equal(value[~nonzero], expected[~nonzero])                  # a zero stays exactly zero
+    return float(np.max(np.abs(value[nonzero] - expected[nonzero]) / np.abs(expected[nonzero])))
+
+
+def test_the_oracle_is_the_committed_file():
+    ratios = _oracle()
+    assert sorted(ratios) == [0.5, 2.0, 7.0, 16.0, 128.0, 699.0]
+    assert all(len(r) == 9 and r[0] == 1.0 for r in ratios.values())
+
+
+def test_the_committed_reference_of_every_declared_entry_is_within_the_ceiling_of_the_80_digit_reference():
+    ratios = _oracle()
+    _, reasons, _ = _declared()
+    arrays = parity._load(REFERENCE, GROUP)["arrays"]
+    errors = {k: _max_relative_error(arrays[k], _expected(k, ratios)) for _, k in reasons}
+    assert max(errors.values()) <= CEILING, errors
+
+
+def test_the_code_on_every_declared_entry_is_within_the_ceiling_of_the_80_digit_reference():
+    ratios = _oracle()
+    _, reasons, _ = _declared()
+    errors = {k: _max_relative_error(_call(k), _expected(k, ratios)) for _, k in reasons}
+    assert max(errors.values()) <= CEILING, errors
+
+
+def test_the_code_agrees_with_the_committed_reference_to_the_declared_tolerance():
+    rtol, reasons, _ = _declared()
+    arrays = parity._load(REFERENCE, GROUP)["arrays"]
+    for _, k in reasons:
+        np.testing.assert_allclose(_call(k), arrays[k], rtol=rtol, atol=0.0, err_msg=k)

@@ -5,7 +5,8 @@ in the real spherical-harmonic basis of :mod:`dmipy_analytic.harmonics`.
 
     c_l^m = Y_l^m(mu) * r_l(kappa),      r_l = J_l(kappa) / J_0(kappa),      J_l(kappa) = int_{-1}^{1} P_l(t) e^{kappa t^2} dt
 
-with the zonal ratios ``r_l`` from an exact erfi-based recurrence (no quadrature, no hyp1f1 overflow), and the
+with the zonal ratios ``r_l`` from a downward (Miller) recurrence (no quadrature, no hyp1f1 overflow; accurate to
+rounding, in relative terms, for every ``l <= 48`` from ``kappa = 1e-8`` to 700), and the
 saddle-point asymptote ``r_l ~ 1 - l(l+1) / (4 kappa)`` past ``kappa = 700``, where the recurrence would overflow
 float64 (relative error ``O(1/kappa^2)``). Assumes ``kappa >= 0`` (a concentrated Watson; the girdle is not here).
 Source: Kaden, Knosche and Anwander (2007), *Parametric spherical deconvolution*, NeuroImage 37:474-488.
@@ -29,7 +30,7 @@ __all__ = ['watson_zonal_ratios', 'watson_sh', 'bingham_normalization', 'bingham
 
 
 def watson_zonal_ratios(kappa, l_max=8):
-    r"""Exact zonal harmonic ratios r_l = J_l(kappa) / J_0(kappa) for even l.
+    r"""Zonal harmonic ratios r_l = J_l(kappa) / J_0(kappa) for even l, by a downward (Miller) recurrence.
 
     For a Watson ODF aligned on z the SH coefficients are
     c_l^0 = sqrt((2l+1)/(4 pi)) * r_l.  Only even orders are non-zero.
@@ -37,8 +38,10 @@ def watson_zonal_ratios(kappa, l_max=8):
     For kappa > 700 the direct recurrence overflows float64; the saddle-point
     asymptotic r_l ~ 1 - l(l+1)/(4 kappa) is used (rel. error O(1/kappa^2)).
     """
-    special = need("scipy.special")                            # the special extra
-    erfi = special.erfi
+    need("scipy.special")          # the recurrence itself is numpy-only; the form keeps asking for the special extra
+    # the working precision is float64 whatever the caller's type: in float32 the downward arithmetic overflows before
+    # the rescale (and the 700 threshold does not survive the cast); float() also takes numpy scalars and 0-d arrays
+    kappa = float(kappa)
     n_levels = l_max // 2 + 1
     r = np.zeros(n_levels)
     r[0] = 1.0
@@ -52,18 +55,23 @@ def watson_zonal_ratios(kappa, l_max=8):
             r[m] = 1.0 - l * (l + 1) / (4.0 * kappa)
         return r
 
-    sqrt_k = np.sqrt(kappa)
-    J0 = np.sqrt(np.pi) * erfi(sqrt_k) / sqrt_k
-
-    J = np.empty(n_levels)
-    J[0] = J0
-    K_curr = np.exp(kappa) / kappa - J0 / (2.0 * kappa)  # K_1
-
-    for m in range(n_levels - 1):
-        J[m + 1] = ((4 * m + 3) * K_curr - (2 * m + 1) * J[m]) / (2 * m + 2)
-        K_curr = K_curr - (4 * m + 5) * J[m + 1] / (2.0 * kappa)
-
-    return J / J0
+    # Miller (downward) recurrence. The upward recurrence for J_l is unstable where r_l is the minimal solution
+    # (high l, small kappa: it lost ~5e-3 at kappa = 1, l = 24); run downward, from a start `pad` levels above the
+    # top level, the other solution decays and the ratios keep full relative accuracy. The pad grows like sqrt(kappa)
+    # because the ratios stay near one over ~sqrt(kappa) levels. Rescaled on the way so nothing over- or underflows.
+    top = n_levels - 1 + 30 + int(3.0 * np.sqrt(kappa))
+    J = np.zeros(n_levels)
+    j_up, k_up = 0.0, 1.0                                    # (J, K) at level `top`: any start, the error dies out
+    for m in range(top - 1, -1, -1):
+        k_m = k_up + (4 * m + 5) * j_up / (2.0 * kappa)
+        j_m = ((4 * m + 3) * k_m - (2 * m + 2) * j_up) / (2 * m + 1)
+        j_up, k_up = j_m, k_m
+        scale = max(abs(j_up), abs(k_up))
+        if scale > 1e100:
+            j_up, k_up, J = j_up / scale, k_up / scale, J / scale
+        if m < n_levels:
+            J[m] = j_up
+    return J / J[0]
 
 
 def watson_sh(mu_cart, kappa, l_max=8):
