@@ -8,7 +8,8 @@ the project follows [Semantic Versioning](https://semver.org/).
 - **`watson_zonal_ratios` and `watson_sh`: stable at high `l` and small `kappa`.** The upward recurrence lost accuracy
   there (a coefficient error of about 5e-3 at `kappa = 1`, `l = 24`, silently). The ratios now come from a downward
   (Miller) recurrence, accurate to rounding in relative terms for every `l <= 48` and `kappa` from 1e-8 to 700; above
-  700 the saddle-point form is unchanged. Results at low `l` agree with the old ones to rounding.
+  700 the saddle-point form is unchanged. The correction also affects low orders at low concentrations. The ratio at
+  `kappa = 0.5`, `l = 8` changes by about 2.19e-7 relative to the old value.
 
 ## [3.1.0] - 2026-12-05
 

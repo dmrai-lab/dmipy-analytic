@@ -29,7 +29,11 @@ if __name__ == "__main__":
     declared = None
     if "--declared" in args:
         i = args.index("--declared")
-        declared = parity.load_declared(args[i + 1])
+        try:
+            declared = parity.load_declared(args[i + 1])
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            sys.exit(1)
         del args[i:i + 2]
     args = [a for a in args if a != "--require-all"]
     sys.exit(parity.check(args[0], "after", args[1:] or None, require_all=require_all, keep=keep, declared=declared))

@@ -8,6 +8,9 @@ in the code (``tests/data/watson_ratios/reference.json``, made by ``make_referen
 import hashlib
 import importlib.util
 import json
+import runpy
+import shutil
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -146,6 +149,91 @@ def test_the_declaration_refuses_a_duplicate_and_a_missing_tolerance(tmp_path):
     path.write_text(json.dumps({"changes": [one]}))
     with pytest.raises(ValueError, match="rtol"):
         parity.load_declared(path)
+
+
+def _run_cli(monkeypatch, before, after, declaration, groups=()):
+    script = PARITY_DIR / "check_reference.py"
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(sys, "argv", [str(script), str(before), *groups, "--require-all", "--declared", str(declaration)])
+    monkeypatch.setitem(sys.modules, "parity", parity)
+    monkeypatch.setattr(parity, "record", lambda out, *_: shutil.copytree(after, out, dirs_exist_ok=True))
+    with pytest.raises(SystemExit) as result:
+        runpy.run_path(str(script), run_name="__main__")
+    return result.value.code
+
+
+@pytest.mark.parametrize("rtol", ["1e999", "NaN", "1.01e-12"])
+def test_invalid_rtol_cannot_mask_a_wrong_watson_coefficient(tmp_path, monkeypatch, capsys, rtol):
+    key = "watson_zonal_ratios/0.5/16"
+    reference = parity._load(REFERENCE, GROUP)["arrays"][key]
+    assert reference[-1] == 3.4207807981053953e-13
+    wrong = reference.copy()
+    wrong[-1] = 4.275975997631744e-13
+    before, after = tmp_path / "before", tmp_path / "after"
+    for path, values in ((before, reference), (after, wrong)):
+        _write_record(path, {key: values}, GROUP)
+        shutil.copyfile(REFERENCE / "manifest.json", path / "manifest.json")
+    declaration = before / "declared_changes.json"
+    changes = json.dumps([{"group": GROUP, "key": key, "reason": "Watson correction"}])
+    declaration.write_text(f'{{"rtol": {rtol}, "changes": {changes}}}')
+    assert _run_cli(monkeypatch, before, after, declaration, [GROUP]) != 0
+    assert "'rtol'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("group", "groups"), [
+    ("g99_typo", ()),
+    (GROUP, ()),
+    ("g09_relaxation", (GROUP,)),
+])
+def test_cli_refuses_unknown_groups_and_missing_keys(tmp_path, monkeypatch, capsys, group, groups):
+    declaration = tmp_path / "declared_changes.json"
+    shutil.copytree(REFERENCE, tmp_path, dirs_exist_ok=True)
+    data = json.loads(declaration.read_text())
+    data["changes"].append({"group": group, "key": "no/such/key", "reason": "review probe"})
+    declaration.write_text(json.dumps(data))
+    assert _run_cli(monkeypatch, REFERENCE, REFERENCE, declaration, groups) != 0
+    assert "no/such/key" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("reference", "new", "expected"), [
+    (np.inf, 1.0, "DIFFERENT"),
+    (np.inf, -np.inf, "DIFFERENT"),
+    (1.0, np.inf, "DIFFERENT"),
+    (np.nan, 1.0, "DIFFERENT"),
+    (np.nan, np.nan, "identical"),
+    (np.inf, np.inf, "identical"),
+    (-np.inf, -np.inf, "identical"),
+])
+def test_declared_nonfinite_values_must_match(tmp_path, reference, new, expected):
+    _write_record(tmp_path / "before", {"x": np.array([reference, 1.0])})
+    _write_record(tmp_path / "after", {"x": np.array([new, 1.0 + 1e-14])})
+    declared = _declare(tmp_path / "before", ["x"])
+    status, diffs = parity.compare(tmp_path / "before", tmp_path / "after", "g", declared)
+    assert status == expected, diffs
+
+
+@pytest.mark.parametrize(("reference", "new"), [
+    (np.array([0], dtype=np.int64), np.array([-9223372036854775808], dtype=np.int64)),
+    (np.array([True]), np.array([False])),
+    (np.array(["old"]), np.array(["new"])),
+    ("old", "new"),
+])
+def test_a_non_float_declaration_is_refused_by_key(tmp_path, reference, new):
+    before, after = tmp_path / "before", tmp_path / "after"
+    _write_record(before, {"x": reference})
+    _write_record(after, {"x": new})
+    declared = _declare(before, ["x"])
+    status, diffs = parity.compare(before, after, "g", declared)
+    assert status == "DIFFERENT"
+    assert diffs == ["x: a declared change requires a floating-point array"]
+    assert parity.compare(before, before, "g") == ("identical", [])
+    assert parity.compare(before, after, "g")[0] == "DIFFERENT"
+
+
+def test_changelog_notes_the_low_order_watson_correction():
+    unreleased = (HERE.parent / "CHANGELOG.md").read_text().split("## [Unreleased]", 1)[1].split("\n## ", 1)[0]
+    assert "`kappa = 0.5`, `l = 8`" in unreleased
+    assert "2.19e-7 relative" in unreleased
 
 
 # ------------------------------------------------------------------------------------------------ the committed file

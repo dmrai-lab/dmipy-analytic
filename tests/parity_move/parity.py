@@ -13,6 +13,7 @@ packages' disk caches in an empty directory, so that a value cannot come from an
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 import platform
 import subprocess
@@ -30,6 +31,7 @@ ENV = {
 }
 PACKAGES = ("dmipy-replay", "dmipy-sim", "dmipy-analytic")
 """The packages a record names, with the commit each was installed from."""
+MAX_DECLARED_RTOL = 1e-12
 
 
 def _env(cache, spelling):
@@ -204,12 +206,13 @@ def load_declared(path):
 
     Each change names one key of one group, exactly (no pattern), with the one line saying why it moves. The values
     of a declared key are no longer compared with the record taken before; they are compared with the committed
-    reference (the directory holding ``path``) to a relative tolerance ``rtol``, elementwise. The tolerance is
-    required, never defaulted. Returns ``(rtol, {(group, key): reason}, committed_dir)``."""
+    reference (the directory holding ``path``) to a relative tolerance ``rtol`` on finite floating-point elements.
+    The tolerance is required and capped at ``MAX_DECLARED_RTOL``. Returns ``(rtol, {(group, key): reason}, committed_dir)``."""
     path = Path(path)
     d = json.loads(path.read_text())
-    if "rtol" not in d or not isinstance(d["rtol"], float) or not d["rtol"] > 0:
-        raise ValueError(f"{path}: 'rtol' (a positive float) is required")
+    rtol = d.get("rtol")
+    if not isinstance(rtol, float) or not math.isfinite(rtol) or not 0 < rtol <= MAX_DECLARED_RTOL:
+        raise ValueError(f"{path}: 'rtol' must be a finite positive float at most {MAX_DECLARED_RTOL:g}")
     reasons = {}
     for c in d["changes"]:
         group, key, reason = c["group"], c["key"], c["reason"]
@@ -220,7 +223,31 @@ def load_declared(path):
         if (group, key) in reasons:
             raise ValueError(f"{path}: {group}/{key} is declared twice")
         reasons[(group, key)] = reason
-    return d["rtol"], reasons, path.parent
+    return rtol, reasons, path.parent
+
+
+def _declared_entry_error(entry):
+    import numpy as np
+    if entry is None:
+        return "declared, but not in the committed reference"
+    if entry["kind"] != "array" or np.dtype(entry["dtype"]).kind != "f":
+        return "a declared change requires a floating-point array"
+    return None
+
+
+def _validate_declarations(declared, known_groups):
+    _, reasons, committed_dir = declared
+    for group in sorted({group for group, _ in reasons}):
+        keys = sorted(key for g, key in reasons if g == group)
+        if group not in known_groups:
+            return f"{group}/{keys[0]}: unknown group"
+        path = committed_dir / f"{group}.json"
+        entries = json.loads(path.read_text()).get("entries", {}) if path.is_file() else {}
+        for key in keys:
+            error = _declared_entry_error(entries.get(key))
+            if error:
+                return f"{group}/{key}: {error}"
+    return None
 
 
 def _declared_diffs(k, entry_new, arr_new, committed_dir, group, rtol):
@@ -228,18 +255,25 @@ def _declared_diffs(k, entry_new, arr_new, committed_dir, group, rtol):
     committed ones and every element within ``rtol`` of it (relative to the committed element, so a zero stays zero)."""
     import numpy as np
     c = _load(committed_dir, group)
-    if c.get("status") != "ok" or k not in c["entries"]:
-        return [f"{k}: declared, but not in the committed reference"]
-    ec = c["entries"][k]
+    ec = c["entries"].get(k) if c.get("status") == "ok" else None
+    error = _declared_entry_error(ec)
+    if error:
+        return [f"{k}: {error}"]
     if entry_new["kind"] != "array" or {x: ec.get(x) for x in ("kind", "dtype", "shape")} != \
             {x: entry_new.get(x) for x in ("kind", "dtype", "shape")}:
         return [f"{k}: declared, but its kind, dtype or shape is not the committed reference's"]
     n, ref = arr_new, c["arrays"][k]
-    with np.errstate(invalid="ignore", divide="ignore"):
-        ok = (np.isnan(n) & np.isnan(ref)) | (n == ref) | (np.abs(n - ref) <= rtol * np.abs(ref))
+    ok = (np.isnan(n) & np.isnan(ref)) | (n == ref)
+    finite = np.isfinite(n) & np.isfinite(ref)
+    dtype = np.result_type(ref.dtype, np.float64)
+    finite_ref = ref[finite].astype(dtype, copy=False)
+    with np.errstate(over="ignore", divide="ignore"):
+        delta = np.abs(n[finite].astype(dtype, copy=False) - finite_ref)
+        ok[finite] |= delta <= rtol * np.abs(finite_ref)
         if ok.all():
             return []
-        worst = np.nanmax(np.where(ok, 0.0, np.abs(n - ref) / np.abs(ref)))
+        bad_finite = ~ok[finite]
+        worst = np.inf if not ok[~finite].all() else np.max(delta[bad_finite] / np.abs(finite_ref[bad_finite]))
     return [f"{k}: declared change beyond its tolerance {rtol:g}: {int((~ok).sum())} of {ok.size} elements, worst "
             f"relative difference from the committed reference {worst:g}"]
 
@@ -272,8 +306,10 @@ def compare(ref_dir, new_dir, group, declared=None):
             diffs.append(f"{k}: not in the reference")
         elif {**ea[k], "npz": None} != {**eb[k], "npz": None}:
             diffs.append(f"{k}: {json.dumps(ea[k])[:300]} != {json.dumps(eb[k])[:300]}")
-        elif ea[k]["kind"] == "array" and not np.array_equal(a["arrays"][k], b["arrays"][k], equal_nan=True):
-            diffs.append(f"{k}: the arrays differ")
+        elif ea[k]["kind"] == "array":
+            ref, new = a["arrays"][k], b["arrays"][k]
+            if not np.array_equal(ref, new, equal_nan=ref.dtype.kind in "fc"):
+                diffs.append(f"{k}: the arrays differ")
     stale = sorted(k for g, k in reasons if g == group and k not in eb and k not in ea)
     diffs += [f"{k}: declared, but in no record" for k in stale]
     return ("identical" if not diffs else "DIFFERENT"), diffs
@@ -296,6 +332,11 @@ def check(ref_dir, spelling, groups=None, require_all=False, keep=None, declared
     """Run the groups under ``spelling`` and compare them with the record in ``ref_dir`` (``declared``: see
     :func:`compare`); returns the exit status."""
     import calls
+    if declared is not None:
+        error = _validate_declarations(declared, calls.GROUPS)
+        if error:
+            print(error, file=sys.stderr)
+            return 1
     groups = groups or list(calls.GROUPS)
     with tempfile.TemporaryDirectory() as tmp:
         new = Path(keep or tmp)
