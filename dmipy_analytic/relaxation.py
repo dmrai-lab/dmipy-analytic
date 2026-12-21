@@ -1,4 +1,4 @@
-"""Relaxation and the exchange of magnetization between a free and a bound pool, in closed form.
+"""Relaxation, including spin-lock, and the exchange of magnetization between pools, in closed form.
 
 **The two-region exchange relations.** A free pool exchanges with a bound (macromolecular) pool on a reactive surface
 of surface-to-volume ratio ``S/V`` and surface reactivity ``kappa_MT`` (m/s), the bound spins dwelling a mean
@@ -34,8 +34,30 @@ from ._extras import need
 __all__ = [
     "forward_rate", "backward_rate", "bound_fraction", "kappa_MT_from_forward_rate", "dwell_time_from_fraction",
     "two_pool_generator", "evolve_two_pool", "bloch_mcconnell_transverse", "bloch_mcconnell_longitudinal",
-    "mt_z_spectrum",
+    "mt_z_spectrum", "spin_lock_rate",
 ]
+
+
+def spin_lock_rate(R1, R2, *, offset_hz, w1_hz):
+    r"""Exchange-free rotating-frame relaxation rate ``R1 cos²(theta) + R2 sin²(theta)``, in s^-1.
+
+    ``R1`` and ``R2`` are longitudinal and transverse rates in s^-1. ``offset_hz`` is the signed
+    resonance offset and ``w1_hz`` is the RF nutation frequency (gamma B1 / 2pi), both in Hz as in
+    :func:`mt_z_spectrum`. Inputs broadcast. The tilt ``theta`` is measured from the longitudinal
+    axis and is undefined when both frequencies are zero.
+
+    This is the exact relaxation rate projected along the effective field for magnetization initially
+    aligned with that field, expressed as a deviation from the driven steady state. A mono-exponential
+    description of the subsequent off-resonance decay assumes that precession about the effective
+    field is fast compared with relaxation. See Koss, Rance and Palmer (2017), J. Magn. Reson.
+    274:36-45, Eq. 13.
+    """
+    effective_hz = np.hypot(offset_hz, w1_hz)
+    if np.any(effective_hz == 0.0):
+        raise ValueError("offset_hz and w1_hz cannot both be zero for a spin-lock effective field")
+    cos_theta = np.divide(offset_hz, effective_hz)
+    sin_theta = np.divide(w1_hz, effective_hz)
+    return np.multiply(R1, cos_theta ** 2) + np.multiply(R2, sin_theta ** 2)
 
 
 def forward_rate(kappa_MT, S_over_V):

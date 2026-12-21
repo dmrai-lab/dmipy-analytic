@@ -79,3 +79,40 @@ def test_z_spectrum_shape():
     assert Z[0] > Z[3] and Z[-1] > Z[3]
     # broad bound saturation: far-offset Z is still < full recovery (some MT dip)
     assert Z[0] < 1.0
+
+
+def test_spin_lock_on_resonance_is_R2():
+    assert mt.spin_lock_rate(1.3, 14.0, offset_hz=0.0, w1_hz=400.0) == 14.0
+
+
+def test_spin_lock_far_off_resonance_approaches_R1():
+    rates = mt.spin_lock_rate(1.3, 14.0, offset_hz=[-4e8, 4e8], w1_hz=400.0)
+    np.testing.assert_allclose(rates, [1.3, 1.3], atol=2e-11, rtol=0.0)
+
+
+def test_spin_lock_without_rf_at_nonzero_offset_is_R1():
+    assert mt.spin_lock_rate(1.3, 14.0, offset_hz=-400.0, w1_hz=0.0) == 1.3
+
+
+def test_spin_lock_rejects_undefined_effective_field():
+    with pytest.raises(ValueError, match="effective field"):
+        mt.spin_lock_rate(1.3, 14.0, offset_hz=0.0, w1_hz=0.0)
+
+
+@pytest.mark.parametrize("offset_hz", [-350.0, 350.0])
+def test_spin_lock_matches_projected_bloch_evolution(offset_hz):
+    R1, R2, w1_hz = 1.3, 14.0, 640.0
+    generator = mt.two_pool_generator(
+        R1a=R1, R2a=R2, R1b=R1, R2b=R2, k_f=0.0, k_r=0.0,
+        M0a=0.0, M0b=0.0, dw_a=2.0 * np.pi * offset_hz, w1=2.0 * np.pi * w1_hz,
+    )
+    # Evolve a deviation from the driven steady state, where the affine recovery cancels.
+    direction = np.array([w1_hz, 0.0, offset_hz])
+    direction /= np.linalg.norm(direction)
+    initial = np.zeros(7)
+    initial[:3] = direction
+    times = np.linspace(0.0, 0.15, 41)
+    projected = [direction @ mt.evolve_two_pool(initial, t, generator)[:3] for t in times]
+    rate = mt.spin_lock_rate(R1, R2, offset_hz=offset_hz, w1_hz=w1_hz)
+    # Strong-lock regime: finite-field coupling to the transverse modes is small.
+    np.testing.assert_allclose(projected, np.exp(-rate * times), rtol=1e-5, atol=0.0)
