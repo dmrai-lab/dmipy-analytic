@@ -5,6 +5,14 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **New `dmipy_analytic.dde`: the DDE signal against the angle `psi` between the two blocks.** `gaussian_dde` and
+  `dde_btensor` give `exp(-<B(psi), D>)` with the summed two-block b-tensor `b (n1 n1^T + n2 n2^T)` (exact, any mixing
+  time: each block's q-area is zero, so there is no cross term). `restricted_dde` gives the signal of a cylinder
+  (gradients across it) or a sphere from the one matrix-method propagator, with the pore's mode space completed and turned
+  by `psi` (smaller default truncations, `DDE_MODES`). At `psi = 0` it equals the single-axis signal of the concatenated
+  waveform (`matrix_restricted_signal`), at long mixing time the product of the two single-block signals (no modulation
+  for an isotropic pore); the equivalence of `psi = 0` with a PGSE of doubled q-area is stated with its exact form in the
+  module text (doubled `b`, not doubled q-area). The Gaussian forms have a JAX twin.
 - **`watson_zonal_ratios` and `watson_sh`: correct above `kappa = 700`.** The two-term large-`kappa` expansion used
   there is not accurate just above 700 at high `l` (at `l = 48` it gave 0.160 for a ratio of 0.431, a 63 percent error
   at the float just above 700; 26 percent at `kappa = 1000`, 0.18 percent at 1e4). The ratios now come from the
