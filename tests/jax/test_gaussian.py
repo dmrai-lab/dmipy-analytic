@@ -117,3 +117,37 @@ def test_squared_cosine_forms():
            exp_rtol(x_max, 4, 2))
     _close(jgaussian.zeppelin_squared_cosines(B[:30], cos2, sin2, d_par, d_perp),
            gaussian.zeppelin_squared_cosines(B[:30], cos2, sin2, d_par, d_perp), exp_rtol(x_max, 5, 4))
+
+
+# Python sequences (nested lists) are accepted as the numpy forms accept them.
+_D_TENSOR = np.array([[1.8, 0.2, -0.1], [0.2, 0.9, 0.15], [-0.1, 0.15, 0.6]]) * 1e-9
+_LIST_CASES = {
+    "stick": lambda m, a: m.stick(a["b"], a["n"], a["axis"], 2.2e-9),
+    "stick_btensor": lambda m, a: m.stick_btensor(a["bt"], a["axis"], 2.4e-9),
+    "zeppelin_btensor": lambda m, a: m.zeppelin_btensor(a["bt"], a["axis"], 2.4e-9, 0.7e-9),
+    "tensor": lambda m, a: m.tensor(a["b"], a["n"], a["d"]),
+    "tensor_btensor": lambda m, a: m.tensor_btensor(a["bt"], a["d"]),
+}
+
+
+def _list_args():
+    arrays = {"b": B, "n": N, "axis": AXIS, "bt": _btensors(B, N), "d": _D_TENSOR}
+    # b stays an array: the numpy forms take no list for it
+    return arrays, {k: (v if k == "b" else v.tolist()) for k, v in arrays.items()}
+
+
+@pytest.mark.parametrize("name", sorted(_LIST_CASES))
+def test_python_lists_match_numpy(name):
+    arrays, lists = _list_args()
+    case = _LIST_CASES[name]
+    # the bound is the loosest of the forms above (x_max <= 5e9 * 2.4e-9 = 12)
+    _close(case(jgaussian, lists), case(gaussian, lists), (20 * 12.0 + 4) * U32)
+    _close(case(jgaussian, lists), case(gaussian, arrays), (20 * 12.0 + 4) * U32)
+
+
+def test_python_lists_under_jit():
+    import jax
+    arrays, lists = _list_args()
+    # lists become pytrees of tracers under jit; the wrapper stacks them back into arrays
+    got = jax.jit(jgaussian.tensor)(arrays["b"], lists["n"], lists["d"])
+    _close(got, gaussian.tensor(B, N, _D_TENSOR), exp_rtol((B * 1.8e-9).max(), 2 + 9, 8))
