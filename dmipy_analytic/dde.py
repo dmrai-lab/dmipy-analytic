@@ -209,7 +209,7 @@ def _sphere_basis(pore, n_modes):
     ns = np.tile(np.arange(n_max), l_max + 1)
     # sphere_neumann_roots(0, n) holds the constant mode at 0: the plain basis's first state is (0, 0)
     index = {}
-    lam = []
+    lam: list[float] = []
     for s, (l, n) in enumerate(zip(ls, ns)):
         for m in range(-l, l + 1):
             index[(l, n, m)] = len(lam)
