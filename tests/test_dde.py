@@ -205,6 +205,48 @@ def test_cylinder_rotated_position_operator_is_y_by_direct_quadrature():
     assert checked > 10 and np.max(np.abs(By[:n_c, n_c:])) > 0.1 * A
 
 
+def test_sphere_position_operators_by_direct_quadrature():
+    """The ball's completed basis ``j_l(b r) Y_lm`` (Condon-Shortley phase): ``B`` is the matrix element of
+    ``z = r cos(theta)`` and ``R(pi/2) B R(pi/2)^T`` that of ``x = r sin(theta) cos(phi)``, each quadratured here from
+    ``spherical_jn``, the Neumann roots and ``lpmv`` (no use of the module's Gaunt scaling or Wigner matrices)."""
+    from dmipy_analytic.restricted.matrix_method import sphere_neumann_roots
+    n_modes = (3, 2)
+    l_max, n_max = n_modes
+    pore = MatrixPore("sphere", 2 * A, D0, n_modes=n_modes)
+    lam, B, rot = dde._sphere_basis(pore, n_modes)
+    Bx = rot(np.pi / 2) @ B @ rot(np.pi / 2).T
+    states = [(l, n, m) for l in range(l_max + 1) for n in range(n_max) for m in range(-l, l + 1)]
+    assert len(states) == len(lam)
+    r = np.linspace(0.0, 1.0, 20001)
+    ct, wc = np.polynomial.legendre.leggauss(40)
+    phi = np.linspace(0.0, 2 * np.pi, 64, endpoint=False)
+
+    def radial(l, n):
+        f = special.spherical_jn(l, sphere_neumann_roots(l, n_max)[n] * r)
+        return f / np.sqrt(np.trapezoid(f * f * r * r, r))
+
+    def ylm(l, m):                       # (theta nodes, phi nodes), orthonormal, Condon-Shortley
+        norm = np.sqrt((2 * l + 1) / (4 * np.pi) * special.factorial(l - m) / special.factorial(l + m)) if m >= 0 else 0
+        if m < 0:
+            return (-1.0) ** m * np.conj(ylm(l, -m))
+        return norm * special.lpmv(m, l, ct)[:, None] * np.exp(1j * m * phi)[None, :]
+
+    st = np.sqrt(1 - ct ** 2)[:, None]
+    z_ang = ct[:, None] * np.ones_like(phi)[None, :]
+    x_ang = st * np.cos(phi)[None, :]
+    wq = wc[:, None] * (2 * np.pi / len(phi))
+    rads = {(l, n): radial(l, n) for l in range(l_max + 1) for n in range(n_max)}
+    worst = 0.0
+    for i, (l, n, m) in enumerate(states):
+        for j, (l2, n2, m2) in enumerate(states):
+            rad = A * np.trapezoid(rads[(l, n)] * rads[(l2, n2)] * r ** 3, r)
+            for op, ang in ((B, z_ang), (Bx, x_ang)):
+                a = np.sum(wq * np.conj(ylm(l, m)) * ang * ylm(l2, m2))
+                assert abs(a.imag) < 1e-12
+                worst = max(worst, abs(op[i, j] - rad * a.real) / A)
+    assert worst < 2e-4, worst
+
+
 def test_cylinder_ground_mode_is_invariant_under_the_rotation():
     pore = MatrixPore("cylinder", 2 * A, D0, n_modes=(4, 3))
     _, B, rot = dde._cylinder_basis(pore, (4, 3))
