@@ -15,6 +15,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from ..gaussian import _directional_diffusivity
+
 __all__ = [
     "ball", "stick", "stick_squared_cosine", "stick_btensor", "zeppelin", "zeppelin_squared_cosines",
     "zeppelin_btensor", "tensor", "tensor_btensor", "time_dependent_diffusivity", "temporal_zeppelin",
@@ -66,7 +68,7 @@ def zeppelin_btensor(btensor, axis, diffusivity_par, diffusivity_perp):
 
 def tensor(b, direction, diffusion_tensor):
     """The twin of :func:`dmipy_analytic.gaussian.tensor`."""
-    return jnp.exp(-b * jnp.einsum("mi,ij,mj->m", direction, diffusion_tensor, direction))
+    return jnp.exp(-b * _directional_diffusivity(jnp.einsum, direction, diffusion_tensor))
 
 
 def tensor_btensor(btensor, diffusion_tensor):

@@ -11,6 +11,7 @@ The modules:
 * :mod:`~dmipy_analytic.harmonics`: the real spherical-harmonic basis and its rotations;
 * :mod:`~dmipy_analytic.orientation`: the Watson and Bingham kernels and their harmonic coefficients;
 * :mod:`~dmipy_analytic.gaussian`: free diffusion, the stick, the zeppelin and the tensor;
+* :mod:`~dmipy_analytic.kurtosis`: the fourth-cumulant diffusion signal along a direction and for full tensors;
 * :mod:`~dmipy_analytic.restricted`: the plane, the cylinder, the sphere and the annulus pore, by the eigenmode
   (matrix) method and in closed form, the surface of a straight tube of any outline, and the water of a sheath;
 * :mod:`~dmipy_analytic.exchange`: exchange between compartments and permeable membranes;
