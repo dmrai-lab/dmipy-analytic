@@ -31,6 +31,7 @@ def ball(b, diffusivity):
 
 def stick(b, direction, axis, diffusivity):
     """The twin of :func:`dmipy_analytic.gaussian.stick`."""
+    direction, axis = jnp.asarray(direction), jnp.asarray(axis)
     cos_theta = jnp.sum(direction * axis, axis=-1)
     return stick_squared_cosine(b, cos_theta ** 2, diffusivity)
 
@@ -42,6 +43,7 @@ def stick_squared_cosine(b, cos2, diffusivity):
 
 def stick_btensor(btensor, axis, diffusivity):
     """The twin of :func:`dmipy_analytic.gaussian.stick_btensor`."""
+    axis, btensor = jnp.asarray(axis), jnp.asarray(btensor)
     return jnp.exp(-diffusivity * jnp.einsum("i,mij,j->m", axis, btensor, axis))
 
 
@@ -61,6 +63,7 @@ def zeppelin_squared_cosines(b, cos2, sin2, diffusivity_par, diffusivity_perp):
 
 def zeppelin_btensor(btensor, axis, diffusivity_par, diffusivity_perp):
     """The twin of :func:`dmipy_analytic.gaussian.zeppelin_btensor`."""
+    axis, btensor = jnp.asarray(axis), jnp.asarray(btensor)
     b_trace = jnp.trace(btensor, axis1=1, axis2=2)
     u_dot_B_u = jnp.einsum("i,mij,j->m", axis, btensor, axis)
     return jnp.exp(-(diffusivity_perp * b_trace + (diffusivity_par - diffusivity_perp) * u_dot_B_u))
@@ -68,11 +71,13 @@ def zeppelin_btensor(btensor, axis, diffusivity_par, diffusivity_perp):
 
 def tensor(b, direction, diffusion_tensor):
     """The twin of :func:`dmipy_analytic.gaussian.tensor`."""
+    direction, diffusion_tensor = jnp.asarray(direction), jnp.asarray(diffusion_tensor)
     return jnp.exp(-b * _directional_diffusivity(jnp.einsum, direction, diffusion_tensor))
 
 
 def tensor_btensor(btensor, diffusion_tensor):
     """The twin of :func:`dmipy_analytic.gaussian.tensor_btensor`."""
+    btensor, diffusion_tensor = jnp.asarray(btensor), jnp.asarray(diffusion_tensor)
     return jnp.exp(-jnp.einsum("mij,ij->m", btensor, diffusion_tensor))
 
 
