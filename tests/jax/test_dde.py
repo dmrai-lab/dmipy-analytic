@@ -9,7 +9,7 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-pytest.importorskip("jax")
+jax = pytest.importorskip("jax")
 
 from dmipy_analytic import dde
 from dmipy_analytic.jax import dde as jdde
@@ -35,3 +35,41 @@ def test_gaussian_twin_matches_numpy_in_float32():
     got = np.asarray(jdde.gaussian_dde(PSI.astype(np.float32), 0.04, 3e-3, 20e-3, (DT * 1e9).astype(np.float32) * 1e-9,
                                        N1.astype(np.float32), K.astype(np.float32)))
     npt.assert_allclose(got, ref, rtol=exp_rtol(x_max, 2, 9 + 27))
+
+
+# ---- the transforms the package advertises: dynamic directions, vmap over directions, grad in g (float64, vs numpy)
+@pytest.fixture(scope="module")
+def x64():
+    with jax.enable_x64(True):
+        yield
+
+
+def test_jit_with_dynamic_directions_matches_numpy(x64):
+    f = jax.jit(jdde.gaussian_dde, static_argnums=(2, 3))     # durations are static (checked on concrete values)
+    got = np.asarray(f(PSI, 0.04, 3e-3, 20e-3, DT, N1, K))
+    npt.assert_allclose(got, dde.gaussian_dde(PSI, 0.04, 3e-3, 20e-3, DT, N1, K), rtol=1e-12)
+
+
+def test_vmap_over_directions_matches_numpy(x64):
+    n1s = np.array([N1, [0.0, 0.8, -0.6], [0.0, 1.0, 0.0]])
+    f = jax.vmap(lambda n1: jdde.gaussian_dde(PSI, 0.04, 3e-3, 20e-3, DT, n1, K))
+    got = np.asarray(f(n1s))
+    ref = np.stack([dde.gaussian_dde(PSI, 0.04, 3e-3, 20e-3, DT, n, K) for n in n1s])
+    npt.assert_allclose(got, ref, rtol=1e-12)
+
+
+def test_grad_in_g_matches_numpy_central_difference(x64):
+    g, h = 0.04, 1e-6
+    got = jax.grad(lambda gg: jdde.gaussian_dde(0.7, gg, 3e-3, 20e-3, DT, N1, K).sum())(g)
+    num = (dde.gaussian_dde(0.7, g + h, 3e-3, 20e-3, DT, N1, K).sum()
+           - dde.gaussian_dde(0.7, g - h, 3e-3, 20e-3, DT, N1, K).sum()) / (2 * h)
+    npt.assert_allclose(float(got), num, rtol=1e-7)
+
+
+def test_eager_refusals_remain_and_durations_are_refused():
+    with pytest.raises(ValueError, match="perpendicular to n1"):
+        jdde.dde_btensor(0.1, 0.1, 3e-3, 20e-3, [0, 0, 1], [0, 0, 1])
+    with pytest.raises(ValueError, match="3-vectors"):
+        jax.jit(jdde.dde_btensor, static_argnums=(2, 3))(0.1, 0.1, 3e-3, 20e-3, np.zeros(2), K)
+    with pytest.raises(ValueError, match="negative"):
+        jdde.gaussian_dde(0.1, 0.05, -3e-3, -2e-3, DT, N1, K)

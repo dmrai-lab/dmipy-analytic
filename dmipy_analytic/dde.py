@@ -12,7 +12,7 @@ follows one 180 already). It does not enter the Gaussian forms and does enter a 
 
 **Gaussian compartments** (:func:`dde_btensor`, :func:`gaussian_dde`). Each block's q-area ``gamma int g dt`` is zero,
 so the dephasing ``F(t) = gamma int_0^t g`` of the two blocks has disjoint supports and the b-tensor
-``B = gamma^2 int F F^T dt`` has no cross term: ``B(psi) = b (n1 n1^T + n2 n2^T)`` with
+``B = int F F^T dt`` has no cross term: ``B(psi) = b (n1 n1^T + n2 n2^T)`` with
 ``b = gamma^2 g^2 delta^2 (Delta - delta/3)`` (Stejskal and Tanner 1965), exactly, for any ``tm``, and the signal is
 ``exp(-<B(psi), D>)`` (:func:`dmipy_analytic.gaussian.tensor_btensor`). A Gaussian compartment therefore does not depend on
 ``tm``.
@@ -80,7 +80,22 @@ def _steps(name, value, dt):
     return n
 
 
+def _check_durations(delta, Delta, tm=None):
+    """Refuse, by name, a duration (``delta``, ``Delta``, and the mixing time ``tm`` when given) that is negative or not
+    finite. The durations are concrete (static) numbers, also in the JAX twins. Shared by both backends and by the b-value
+    and the waveform, so no b is computed from one."""
+    for name, value in (("delta", delta), ("Delta", Delta), ("tm", tm)):
+        if value is None:
+            continue
+        v = float(value)
+        if not np.isfinite(v):
+            raise ValueError(f"{name} = {value!r} s is not finite")
+        if v < 0.0:
+            raise ValueError(f"{name} = {value!r} s is negative; durations are non-negative")
+
+
 def _timing(delta, Delta, tm, dt):
+    _check_durations(delta, Delta, tm)
     dt = float(dt)
     if not (np.isfinite(dt) and dt > 0.0):
         raise ValueError(f"dt, the step, is a positive finite number, not {dt!r}")
@@ -127,17 +142,25 @@ def _psi(psi):
 
 def dde_b_value(g, delta, Delta):
     """The b-value of one block, ``gamma^2 g^2 delta^2 (Delta - delta / 3)`` (s/m^2) (Stejskal and Tanner 1965)."""
-    g, delta, Delta = float(g), float(delta), float(Delta)
+    _check_durations(delta, Delta)
+    delta, Delta = float(delta), float(Delta)           # ``g`` is left as given: it may be a traced array (grad, jit)
     if Delta < delta:
         raise ValueError(f"the lobe separation Delta ({Delta!r} s) is at least the lobe duration delta ({delta!r} s)")
     return (GAMMA * g * delta) ** 2 * (Delta - delta / 3.0)
 
 
+def _check_shapes(n1, plane_normal):
+    """The static check: both are 3-vectors (shape only, so it is valid on traced arrays)."""
+    n1_shape, k_shape = np.shape(n1), np.shape(plane_normal)
+    if n1_shape != (3,) or k_shape != (3,):
+        raise ValueError(f"n1 and plane_normal are 3-vectors, not shapes {n1_shape} and {k_shape}")
+
+
 def _check_plane(n1, plane_normal):
-    """The two 3-vectors, validated (non-zero, ``plane_normal`` perpendicular to ``n1``)."""
+    """The two 3-vectors, validated (3-vectors, non-zero, ``plane_normal`` perpendicular to ``n1``): needs concrete
+    values, so the JAX twin calls it only on concrete inputs."""
+    _check_shapes(n1, plane_normal)
     n1, k = np.asarray(n1, np.float64), np.asarray(plane_normal, np.float64)
-    if n1.shape != (3,) or k.shape != (3,):
-        raise ValueError(f"n1 and plane_normal are 3-vectors, not shapes {n1.shape} and {k.shape}")
     if np.linalg.norm(n1) == 0.0 or np.linalg.norm(k) == 0.0:
         raise ValueError("n1 and plane_normal are not zero vectors")
     if abs(n1 @ k) > 1e-9 * np.linalg.norm(n1) * np.linalg.norm(k):

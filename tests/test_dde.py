@@ -3,7 +3,8 @@
 Oracles, each independent of the code under test:
 
 * Gaussian compartments: the b-tensor integrated in the time domain from a sampled three-component gradient
-  (``B = gamma^2 sum F F^T dt``) equals the closed summed form exactly, has no cross term and no mixing-time
+  (``B = sum F F^T dt``, ``F = gamma int g dt``) equals the closed summed form exactly, has no cross term and no
+  mixing-time
   dependence, and the signal is ``exp(-<B, D>)`` evaluated here by an explicit ``einsum`` and, for the stick, by its
   closed form ``exp(-b D (cos^2 a1 + cos^2 a2))``;
 * restricted pores against :func:`matrix_restricted_signal` on the single-axis concatenated waveform (``psi = 0``;
@@ -28,7 +29,7 @@ DELTA, BIG_DELTA = 3e-3, 20e-3
 
 
 def _time_domain_btensor(a1, a2, n1, n2, dt):
-    """``gamma^2 sum_t F F^T dt`` for the sampled gradient ``a1 n1 + a2 n2``, ``F`` its running integral (the
+    """``sum_t F F^T dt`` for the sampled gradient ``a1 n1 + a2 n2``, ``F = gamma int g`` its running integral (the
     dephasing; the exact integral of a piecewise-constant waveform is the cumulative sum, and ``F F^T`` is integrated
     exactly over each step as the average of ``F_k F_{k+1}`` forms)."""
     G = a1[:, None] * n1[None, :] + a2[:, None] * n2[None, :]
@@ -268,3 +269,21 @@ def test_refusals():
         dde.restricted_dde("plane", 0.1, 0.1, DELTA, BIG_DELTA, 0.0, D0, 2 * A, DT)
     with pytest.raises(ValueError, match="finite"):
         dde.restricted_dde("cylinder", np.nan, 0.1, DELTA, BIG_DELTA, 0.0, D0, 2 * A, DT)
+
+
+@pytest.mark.parametrize("delta, Delta, name", [(-3e-3, -2e-3, "delta"), (3e-3, -1e-3, "Delta"), (np.nan, 20e-3, "delta"),
+                                                (3e-3, np.inf, "Delta")])
+def test_gaussian_refuses_negative_or_nonfinite_durations_before_b(delta, Delta, name):
+    """Both negative durations passed the ordering check and gave a signal above 1."""
+    with pytest.raises(ValueError, match=rf"{name} = .* (is negative|is not finite)"):
+        dde.dde_b_value(0.05, delta, Delta)
+    with pytest.raises(ValueError, match=name):
+        dde.gaussian_dde(0.3, 0.05, delta, Delta, np.eye(3) * D0, [0, 0, 1], [1, 0, 0])
+
+
+@pytest.mark.parametrize("tm", [-1e-3, np.nan, np.inf])
+def test_waveform_refuses_negative_or_nonfinite_mixing_time(tm):
+    with pytest.raises(ValueError, match="tm = .* (is negative|is not finite)"):
+        dde.dde_waveform(0.05, DELTA, BIG_DELTA, tm, DT)
+    with pytest.raises(ValueError, match="tm = "):
+        dde.restricted_dde("cylinder", 0.1, 0.05, DELTA, BIG_DELTA, tm, D0, 2 * A, DT)
