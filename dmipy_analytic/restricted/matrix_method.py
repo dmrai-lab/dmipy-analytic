@@ -405,6 +405,11 @@ def _unit_modes(shape, n_modes, radial_nodes, angular_nodes):
     return lam, B, beta, U
 
 
+ECHO_RTOL = 1e-6
+"""The axial moment an infinite tube's waveform may leave at its end, relative to ``int |G_z| dt``, taken as the
+rounding of an echo: a waveform stored in float32 leaves at most ``2^-24`` of it."""
+
+
 def _runs(g, breaks=()):
     """A per-step amplitude array as ``[(amplitude, n_steps)]``: what makes a piecewise-constant waveform cost
     a handful of matrix exponentials rather than one per step. ``g`` is ``(n_t,)``, an amplitude being a float, or
@@ -695,6 +700,90 @@ class PeriodicPore:
         if g.ndim != 2 or g.shape[1] != 2:
             raise ValueError(f"the gradient in the curve's plane is (n_t, 2), not an array of shape {g.shape}")
         return _echo(self.lam, self.D, self.B, g, dt, refocus=refocus)
+
+
+def _cylinder_basis(pore, n_modes):
+    """The cylinder's completed basis: ``(lam, B, rot)`` with ``B`` the position matrix along the first gradient axis
+    and ``rot(psi)`` the rotation of the mode space (``J_m cos(m theta)`` and ``J_m sin(m theta)`` turned by
+    ``m psi``)."""
+    m_max, n_max = n_modes
+    m = np.repeat(np.arange(m_max + 1), n_max)                  # the angular order of each cosine state
+    sin = np.flatnonzero(m >= 1)                                # the sine partners: every state but those of m = 0
+    n_c, n_s = len(m), len(sin)
+    lam = np.concatenate([pore.lam, pore.lam[sin]])
+    B = np.zeros((n_c + n_s, n_c + n_s))
+    B[:n_c, :n_c] = pore.B                                      # x = r cos(theta) among the cosines
+    B[n_c:, n_c:] = pore.B[np.ix_(sin, sin)]                    # and among the sines: the same, but for m = 0
+
+    def rot(psi):
+        c, s = np.cos(m * psi), np.sin(m * psi)
+        R = np.zeros_like(B)
+        R[np.arange(n_c), np.arange(n_c)] = c
+        R[n_c + np.arange(n_s), n_c + np.arange(n_s)] = c[sin]
+        R[n_c + np.arange(n_s), sin] = s[sin]                   # cos -> sin
+        R[sin, n_c + np.arange(n_s)] = -s[sin]
+        return R
+
+    return lam, B, rot
+
+
+def _sphere_basis(pore, n_modes):
+    """The ball's completed basis ``(l, n, m)`` (``m = -l .. l``, ordered by ``l``, ``n``, ``m``; the ground mode
+    first): ``(lam, B, rot)``, ``B`` the position matrix along ``z`` and ``rot(psi)`` the rotation about ``y`` by ``psi``
+    (the Wigner matrices ``exp(-i psi J_y)``, real)."""
+    l_max, n_max = n_modes
+    ls = np.repeat(np.arange(l_max + 1), n_max)                 # the (l, n) state of the plain basis, l-major
+    ns = np.tile(np.arange(n_max), l_max + 1)
+    # sphere_neumann_roots(0, n) holds the constant mode at 0: the plain basis's first state is (0, 0)
+    index = {}
+    lam: list[float] = []
+    for s, (l, n) in enumerate(zip(ls, ns)):
+        for m in range(-l, l + 1):
+            index[(l, n, m)] = len(lam)
+            lam.append(pore.lam[s])
+    N = len(lam)
+    B = np.zeros((N, N))
+    plain = {(l, n): s for s, (l, n) in enumerate(zip(ls, ns))}
+    for (l, n, m), i in index.items():
+        for n2 in range(n_max):
+            j = index.get((l + 1, n2, m))
+            if j is None:
+                continue
+            b = pore.B[plain[(l, n)], plain[(l + 1, n2)]] * np.sqrt((l + 1.0) ** 2 - m ** 2) / (l + 1.0)
+            B[i, j] = B[j, i] = b
+    # the (l, n) blocks of the rotation
+    jy = {}
+    for l in range(l_max + 1):
+        mm = np.arange(-l, l + 1)
+        up = np.sqrt(l * (l + 1.0) - mm[:-1] * (mm[:-1] + 1.0))
+        jp = np.diag(up, -1)                                    # J_+ |m> = sqrt(l(l+1) - m(m+1)) |m+1>
+        jy[l] = (jp - jp.T) / (2j)
+    evals = {l: np.linalg.eigh(jy[l]) for l in jy}
+    starts = {}
+    for (l, n, m), i in index.items():
+        if m == -l:
+            starts[(l, n)] = i
+
+    def rot(psi):
+        R = np.zeros((N, N))
+        for (l, n), i in starts.items():
+            w, V = evals[l]
+            d = (V * np.exp(-1j * psi * w)) @ V.conj().T
+            R[i:i + 2 * l + 1, i:i + 2 * l + 1] = d.real
+        return R
+
+    return np.asarray(lam), B, rot
+
+
+def _free_axial_signal(eff, dt, diffusivity):
+    """The free-diffusion factor for an axially balanced, effective waveform."""
+    F = np.concatenate([[0.0], np.cumsum(eff) * dt])
+    if abs(F[-1]) > ECHO_RTOL * float(np.abs(eff).sum()) * dt:
+        raise ValueError(f"the waveform leaves the axial moment {F[-1]:.3e} T s/m at its end; "
+                         "give an axially refocused waveform for an infinite pore")
+    F = F[:-1]
+    exponent = dt * float(np.sum(F * F + F * eff * dt + eff * eff * dt * dt / 3.0))
+    return complex(np.exp(-GAMMA ** 2 * float(diffusivity) * exponent))
 
 
 def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
