@@ -1,0 +1,68 @@
+[
+  {
+    "shape": "plane",
+    "n_modes": 8,
+    "schedule": "lobes",
+    "dt": 0.00048828125,
+    "D": 3e-09,
+    "size_m": 1.6e-05,
+    "signal_hex": "0x1.eccfda98428bap-1"
+  },
+  {
+    "shape": "plane",
+    "n_modes": 8,
+    "schedule": "dense",
+    "dt": 0.00048828125,
+    "D": 3e-09,
+    "size_m": 1.6e-05,
+    "signal_hex": "0x1.a3505de6466aep-4"
+  },
+  {
+    "shape": "cylinder",
+    "n_modes": [
+      4,
+      3
+    ],
+    "schedule": "lobes",
+    "dt": 0.00048828125,
+    "D": 3e-09,
+    "size_m": 1.6e-05,
+    "signal_hex": "0x1.ee9e3c24367bep-1"
+  },
+  {
+    "shape": "cylinder",
+    "n_modes": [
+      4,
+      3
+    ],
+    "schedule": "dense",
+    "dt": 0.00048828125,
+    "D": 3e-09,
+    "size_m": 1.6e-05,
+    "signal_hex": "0x1.e524c2676b64cp-3"
+  },
+  {
+    "shape": "sphere",
+    "n_modes": [
+      4,
+      3
+    ],
+    "schedule": "lobes",
+    "dt": 0.00048828125,
+    "D": 3e-09,
+    "size_m": 1.6e-05,
+    "signal_hex": "0x1.f04f6c1cb3c0fp-1"
+  },
+  {
+    "shape": "sphere",
+    "n_modes": [
+      4,
+      3
+    ],
+    "schedule": "dense",
+    "dt": 0.00048828125,
+    "D": 3e-09,
+    "size_m": 1.6e-05,
+    "signal_hex": "0x1.80460511ca210p-2"
+  }
+]

@@ -63,7 +63,7 @@ import numpy as np
 
 from .._extras import need
 from ..constants import GAMMA
-from .matrix_method import MatrixPore, PeriodicPore, _echo, _refocus_steps
+from .matrix_method import ECHO_RTOL, MatrixPore, PeriodicPore, _echo, _free_axial_signal, _refocus_steps
 
 __all__ = ["circle_signal", "outline_signal", "axial_signal", "circle_order", "pgse_waveform",
            "TRUNCATION_TOLERANCE", "ECHO_RTOL"]
@@ -71,11 +71,6 @@ __all__ = ["circle_signal", "outline_signal", "axial_signal", "circle_order", "p
 TRUNCATION_TOLERANCE = 1e-12
 """The bound on the circle's truncation error that :func:`circle_order` keeps the echo within (the echo is at most
 one)."""
-
-ECHO_RTOL = 1e-6
-"""The axial moment an infinite tube's waveform may leave at its end, relative to ``int |G_z| dt``, taken as the
-rounding of an echo: a waveform stored in float32 leaves at most ``2^-24`` of it."""
-
 
 def _tube_waveform(g):
     g = np.asarray(g, np.float64)
@@ -159,13 +154,7 @@ def axial_signal(g_z, dt, diffusivity, *, length=None, refocus=(), axial_modes=N
         if k < len(gz):
             marks[k] = 1
     eff = gz * (-1.0) ** np.cumsum(marks)
-    F = np.concatenate([[0.0], np.cumsum(eff) * dt])
-    if abs(F[-1]) > ECHO_RTOL * float(np.abs(eff).sum()) * dt:
-        raise ValueError(f"the waveform leaves the axial moment {F[-1]:.3e} T s/m at its end: on an infinite tube the "
-                         "echo is then zero; give a refocused waveform or the length of a capped tube")
-    F = F[:-1]
-    exponent = dt * float(np.sum(F * F + F * eff * dt + eff * eff * dt * dt / 3.0))
-    return complex(np.exp(-GAMMA ** 2 * float(diffusivity) * exponent))
+    return _free_axial_signal(eff, dt, diffusivity)
 
 
 def _tube(pore, g, dt, diffusivity, length, refocus, axial_modes):
