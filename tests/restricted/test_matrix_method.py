@@ -880,5 +880,6 @@ def test_scalar_signal_matches_stored_baseline():
         actual = matrix_restricted_signal(g_axis=g, **case)
         pore = MatrixPore(case["shape"], case["size_m"], case["D"], n_modes=case["n_modes"])
         assert actual == abs(pore.signal(g, case["dt"]))
-        # Numerical libraries may change the last bits of expm and the split-step eigendecomposition.
-        npt.assert_array_max_ulp(actual, expected, maxulp=32)
+        # Another processor or numerical library changes the last digits of expm and of the split-step
+        # eigendecomposition: up to 1e-13 relative between the machines this has run on.
+        npt.assert_allclose(actual, expected, rtol=1e-11, atol=0)
