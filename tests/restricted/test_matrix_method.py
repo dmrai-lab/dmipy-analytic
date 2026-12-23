@@ -20,18 +20,25 @@ Three groups of tests:
 
 The waveforms are built here on grids that hold their timing exactly.
 """
+import hashlib
+import json
+from pathlib import Path
+
 import numpy as np
 import numpy.testing as npt
 import pytest
 from scipy import linalg, special
 from scipy.optimize import brentq
+from scipy.spatial.transform import Rotation
 
 import dmipy_analytic.restricted.matrix_method as mm
 from dmipy_analytic.constants import GAMMA
+from dmipy_analytic.restricted.cylinder import gaussian_phase_waveform as cylinder_gpa
 from dmipy_analytic.restricted.matrix_method import (DEFAULT_MODES, MatrixPore, matrix_restricted_batch,
                                                      matrix_restricted_signal, _runs, short_time_diffusivity,
                                                      plane_surface_to_volume, cylinder_surface_to_volume,
                                                      sphere_surface_to_volume)
+from dmipy_analytic.restricted.sphere import gaussian_phase_waveform as sphere_gpa
 
 D0 = 2e-9    # m^2/s, a representative free diffusivity
 A = 5e-6     # m, the pore radius (cylinder/sphere) / half-thickness (plane) used throughout
@@ -740,3 +747,138 @@ def test_the_mode_count_has_the_shape_of_the_pore():
         MatrixPore("cylinder", L, D0, n_modes=12)
     assert MatrixPore("plane", L, D0).lam.shape[0] == DEFAULT_MODES["plane"] + 1
     assert MatrixPore("sphere", L, D0).lam.shape[0] == MatrixPore("sphere", L, D0, n_modes=DEFAULT_MODES["sphere"]).lam.shape[0]
+
+
+def _turning_waveform(kind, t):
+    sin, cos = np.sin(2 * np.pi * t), np.cos(2 * np.pi * t)
+    if kind == "linear":
+        return 0.2 * sin[:, None] * np.ones(3) / np.sqrt(3)
+    if kind == "planar":
+        return 0.2 * np.column_stack((cos, sin, np.zeros_like(t)))
+    return 0.2 * np.column_stack((cos * np.sin(np.pi * t), sin * np.sin(np.pi * t),
+                                  0.8 * np.cos(3 * np.pi * t)))
+
+
+@pytest.mark.parametrize(("radius", "kind", "reference"), [
+    (4e-6, "linear", 0.93375), (4e-6, "planar", 0.88142), (4e-6, "three axes", 0.90906),
+    (8e-6, "linear", 0.67677), (8e-6, "planar", 0.54144), (8e-6, "three axes", 0.64010),
+])
+def test_turning_sphere_matches_reference(radius, kind, reference):
+    g = _turning_waveform(kind, (np.arange(30) + 0.5) / 30)
+    actual = matrix_restricted_signal("sphere", g, 0.5e-3, 3e-9, 2 * radius)
+    # The tabulated reference used a slightly different gyromagnetic ratio.
+    assert actual == pytest.approx(reference, abs=1e-4)
+
+
+def test_turning_sphere_is_invariant_under_rotation():
+    g = _turning_waveform("three axes", (np.arange(30) + 0.5) / 30)
+    R = Rotation.from_rotvec([0.3, -0.5, 0.7]).as_matrix()
+    args = (0.5e-3, 3e-9, 16e-6)
+    signal = matrix_restricted_signal("sphere", g, *args)
+    assert matrix_restricted_signal("sphere", g @ R.T, *args) == pytest.approx(signal, abs=2e-13)
+
+
+def test_sphere_cartesian_operators_have_right_handed_signs():
+    modes = (2, 2)
+    pore = MatrixPore("sphere", 8e-6, 3e-9, n_modes=modes)
+    _, (X, Y, Z) = mm._sphere_axes(pore, modes)
+    # The l=1 dipoles, ordered m=-1,0,+1. Their real and imaginary harmonics
+    # represent x and y with the Condon–Shortley phase convention.
+    dipoles = slice(modes[1], modes[1] + 3)
+    z = Z[modes[1] + 1, 0]
+    assert z > 0
+    npt.assert_allclose(X[dipoles, 0] / z, [1 / np.sqrt(2), 0, -1 / np.sqrt(2)], atol=1e-14)
+    npt.assert_allclose(Y[dipoles, 0] / z, [1j / np.sqrt(2), 0, 1j / np.sqrt(2)], atol=1e-14)
+
+
+@pytest.mark.parametrize(("shape", "gpa"), [("sphere", sphere_gpa), ("cylinder", cylinder_gpa)])
+def test_turning_gradient_at_small_b_matches_gaussian_phase(shape, gpa):
+    dt, D, diameter = 0.5e-3, 3e-9, 8e-6
+    kind = "three axes" if shape == "sphere" else "planar"
+    g = 0.01 * _turning_waveform(kind, (np.arange(30) + 0.5) / 30)
+    actual = matrix_restricted_signal(shape, g, dt, D, diameter)
+    # Refine the independent GPA quadrature on the same piecewise-constant waveform.
+    expected = np.prod([gpa(np.repeat(axis, 8), dt / 8, diameter, D) for axis in g.T])
+    assert -np.log(actual) == pytest.approx(-np.log(expected), rel=5e-4)
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cylinder"])
+def test_slow_turn_approaches_the_scalar_signal(shape):
+    t = (np.arange(30) + 0.5) / 30
+    g = 0.2 * np.sin(2 * np.pi * t)
+    angle = 0.02 * (t - 0.5)
+    turning = g[:, None] * np.column_stack((np.cos(angle), np.sin(angle), np.zeros_like(angle)))
+    args = (0.5e-3, 3e-9, 16e-6)
+    modes = mm.VECTOR_DEFAULT_MODES[shape]
+    along_one_axis = matrix_restricted_signal(shape, g, *args, n_modes=modes)
+    assert matrix_restricted_signal(shape, turning, *args) == pytest.approx(along_one_axis, abs=1e-5)
+
+
+def test_turning_cylinder_with_axial_gradient_factors_into_transverse_and_free_signals():
+    dt, D, diameter = 0.5e-3, 3e-9, 16e-6
+    g = _turning_waveform("planar", (np.arange(30) + 0.5) / 30)
+    axial = np.repeat([0.1, 0.0, -0.1], [4, 22, 4])
+    delta, Delta = 4 * dt, 26 * dt
+    b = (GAMMA * 0.1 * delta) ** 2 * (Delta - delta / 3)
+    transverse = matrix_restricted_signal("cylinder", g, dt, D, diameter)
+    rotated = g @ Rotation.from_rotvec([0, 0, 0.6]).as_matrix().T
+    rotated[:, 2] = axial
+    assert matrix_restricted_signal("cylinder", rotated, dt, D, diameter) == pytest.approx(
+        transverse * np.exp(-b * D), abs=2e-13)
+
+
+def test_vector_reuses_equal_gradient_propagators(monkeypatch):
+    dt, D, diameter = 0.5e-3, 3e-9, 8e-6
+    g = np.repeat([[0.2, 0.1, 0.0], [0, 0, 0], [0.2, 0.1, 0.0], [0, 0, 0], [-0.2, 0.1, 0.0]],
+                  [2, 4, 3, 2, 1], axis=0)
+    modes = (2, 2)
+    pore = MatrixPore("sphere", diameter, D, n_modes=modes)
+    lam, axes = mm._sphere_axes(pore, modes)
+    state = np.eye(len(lam))[:, 0]
+    for step in g:
+        state = linalg.expm(-dt * mm._generator(D, lam, axes, step)) @ state
+
+    expm = linalg.expm
+    calls = []
+
+    def counted(A):
+        calls.append(A)
+        return expm(A)
+
+    monkeypatch.setattr(linalg, "expm", counted)
+    actual = matrix_restricted_signal("sphere", g, dt, D, diameter, n_modes=modes)
+    assert len(calls) == 2  # Each nonzero vector once, even across separated lobes of different lengths.
+    assert actual == pytest.approx(abs(state[0]), abs=1e-14)
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("shape", "plane"), ("shape", ["sphere"]), ("g_axis", [[1, 2]]), ("g_axis", [[np.nan, 0, 0]]),
+    ("g_axis", np.empty((0, 3))), ("g_axis", [[1j, 0, 0]]),
+    ("dt", None), ("dt", 0), ("D", None), ("D", -1e-9),
+    ("size_m", None), ("size_m", np.inf), ("n_modes", (2.5, 4)), ("n_modes", (2, 0)),
+])
+def test_vector_refuses_invalid_arguments_by_name(name, value):
+    kwargs = dict(shape="sphere", g_axis=[[0, 0, 0]], dt=0.5e-3, D=3e-9, size_m=8e-6, n_modes=(2, 2))
+    kwargs[name] = value
+    with pytest.raises(ValueError, match=name):
+        matrix_restricted_signal(**kwargs)
+
+
+def test_vector_cylinder_refuses_unbalanced_axial_gradient():
+    with pytest.raises(ValueError, match="axial moment"):
+        matrix_restricted_signal("cylinder", [[0, 0, 0.1]], 0.5e-3, 3e-9, 8e-6)
+
+
+def test_scalar_signal_matches_stored_baseline():
+    data = (Path(__file__).parents[1] / "data" / "matrix_method" / "scalar.json").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == "1aa22bb39914b56bf27276fb982d64b94af2477dc2e6adb93ddd81ce7de707a7"
+    schedules = {"lobes": np.repeat([0.125, 0.0, -0.125], [4, 8, 4]),
+                 "dense": (np.arange(80) - 39.5) / 256}
+    for case in json.loads(data):
+        expected = float.fromhex(case.pop("signal_hex"))
+        g = schedules[case.pop("schedule")]
+        actual = matrix_restricted_signal(g_axis=g, **case)
+        pore = MatrixPore(case["shape"], case["size_m"], case["D"], n_modes=case["n_modes"])
+        assert actual == abs(pore.signal(g, case["dt"]))
+        # Numerical libraries may change the last bits of expm and the split-step eigendecomposition.
+        npt.assert_array_max_ulp(actual, expected, maxulp=32)

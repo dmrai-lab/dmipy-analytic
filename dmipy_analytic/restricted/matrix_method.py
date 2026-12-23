@@ -20,6 +20,14 @@ diffusion and precession operators, whose Trotter error is ``O(dt^2)``. A wavefo
 each lobe after a refocusing pulse folded in), or the one as played with the ideal 180s as conjugations of the
 magnetisation (``refocus``): one propagation (:func:`_echo`) serves every pore.
 
+**Turning waveforms.** :func:`matrix_restricted_signal` also accepts one effective gradient vector per step in a
+sphere or a cylinder. The sphere uses all magnetic orders of the shared double diffusion encoding (DDE) basis,
+with the position matrix along the polar axis rotated to the other two Cartesian axes. The cylinder uses the cosine
+and sine modes across the pore, with a separate free-diffusion factor along its axis. Every vector step is solved by
+the matrix exponential for its constant gradient, including waveforms with more than 64 runs. The propagator is
+shared by all occurrences of the same gradient vector (its transverse part for a cylinder). Runs of different
+lengths use powers of the propagator for their common time interval. A pause uses diagonal mode decay.
+
 :class:`PeriodicPore` is the closed curve walked along its arc length: the Fourier modes of the circle of its
 perimeter, and a position matrix per axis of the curve's plane built from the Fourier coefficients of its coordinates
 (the circle, or the closed polygon through given points). It is the cross-section of the surface of a straight tube
@@ -40,15 +48,17 @@ dimension -- and the surface-to-volume helpers of the three pores (:func:`plane_
 **Assumptions.** Impermeable walls without surface relaxivity (the Neumann condition), the magnetisation uniform in
 the pore at the start, one free diffusivity ``D`` inside, no relaxation, and a gradient along one fixed axis given as
 its amplitude per step (piecewise constant over each step ``dt``): the plane's normal, a direction perpendicular to the
-cylinder's axis, any direction for the sphere; the periodic pore takes both axes of its curve's plane, the gradient's
-direction free to turn. A pore's size is the plates' separation (plane) or its diameter (cylinder, sphere); a periodic
+cylinder's axis, any direction for the sphere. A vector waveform can turn in a sphere or cylinder. The periodic pore
+takes both axes of its curve's plane. A pore's size is the plates' separation (plane) or its diameter (cylinder, sphere); a periodic
 pore is the circle's diameter or the outline's points, in metres.
 
 The forms need scipy (the ``special`` extra), imported inside them.
 """
 from __future__ import annotations
 
+from collections import Counter
 from functools import lru_cache
+from math import gcd
 
 import numpy as np
 
@@ -69,7 +79,7 @@ _MAX_EXACT_RUNS = 64
 __all__ = ["MatrixPore", "AnnulusPore", "PeriodicPore", "polygon_fourier", "matrix_restricted_signal",
            "matrix_restricted_batch", "cylinder_neumann_roots", "sphere_neumann_roots", "annulus_neumann_roots",
            "short_time_diffusivity", "plane_surface_to_volume", "cylinder_surface_to_volume",
-           "sphere_surface_to_volume", "DEFAULT_MODES", "ANNULUS_DEFAULT_MODES"]
+           "sphere_surface_to_volume", "DEFAULT_MODES", "VECTOR_DEFAULT_MODES", "ANNULUS_DEFAULT_MODES"]
 
 
 def cylinder_neumann_roots(m, n_roots):
@@ -443,17 +453,18 @@ def _generator(D, lam, B, amp):
     return H
 
 
-def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None):
+def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None, reuse_steps=False):
     """The echo of a pore's mode coefficients under a piecewise-constant gradient: the ground (uniform) mode's
     coefficient after the ordered propagation from it.
 
-    ``lam`` (N,) are the eigenvalues (1/m^2), ``B`` (n_axes, N, N) the real symmetric position matrices (m) of the
+    ``lam`` (N,) are the eigenvalues (1/m^2), ``B`` (n_axes, N, N) the Hermitian position matrices (m) of the
     gradient's axes, ``g`` (n_t, n_axes) the amplitudes (T/m) per step of ``dt`` (s). A run of constant amplitude
     advances the coefficients by ``exp(-tau (D Lambda + i gamma g . B))``, one matrix exponential per distinct run
     (a zero run is the diagonal decay). An ideal 180 before step ``k`` (``k`` in ``refocus``) conjugates the
     magnetisation, ``c -> conj(c)`` in a real eigenbasis; since the start is real, the conjugation passes onto the
     product accumulated so far. Beyond ``max_exact_runs`` runs (``None``: no ceiling) a single axis goes through
-    the Strang split with the eigendecomposition ``eig = (beta, U)`` of ``B[0]``.
+    the Strang split with the eigendecomposition ``eig = (beta, U)`` of ``B[0]``. With ``reuse_steps``, propagate the
+    ground mode directly, taking powers of a common propagator when an amplitude recurs with different run lengths.
     """
     g = np.asarray(g, np.float64)
     flips = _refocus_steps(refocus, len(g))
@@ -462,24 +473,45 @@ def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None):
         beta, U = eig
         return _strang(lam, D, beta, U, g[:, 0], float(dt), flips)
     expm = need("scipy.linalg").expm
-    M = np.eye(len(lam), dtype=complex)
+    if reuse_steps:
+        M = np.zeros(len(lam), dtype=complex)
+        M[0] = 1.0
+        pending = Counter(amp for amp, _ in runs)
+        steps: dict[tuple[float, ...], int] = {}
+        for amp, ns in runs:
+            steps[amp] = gcd(steps[amp], ns) if amp in steps else ns
+    else:
+        M = np.eye(len(lam), dtype=complex)
     cache = {}
     k = 0
     for amp, ns in runs:
         if k in flips:
             M = M.conj()
         k += ns
-        tau = ns * float(dt)
-        if not any(amp):
+        if not reuse_steps and not any(amp):
+            tau = ns * float(dt)
             M = np.exp(-tau * D * lam)[:, None] * M
             continue
-        key = (tuple(round(a, 18) for a in amp), ns)
+        block = steps[amp] if reuse_steps else ns
+        tau = block * float(dt)
+        key = (amp if reuse_steps else tuple(round(a, 18) for a in amp), block)
         if key not in cache:
-            cache[key] = expm(-tau * _generator(D, lam, B, amp))
-        M = cache[key] @ M
+            cache[key] = expm(-tau * _generator(D, lam, B, amp)) if any(amp) else np.exp(-tau * D * lam)
+        P = cache[key]
+        repeats = ns // block
+        if P.ndim == 1:
+            M = P ** repeats * M
+        elif repeats == 1:
+            M = P @ M
+        else:
+            M = np.linalg.matrix_power(P, repeats) @ M
+        if reuse_steps:
+            pending[amp] -= 1
+            if pending[amp] == 0:
+                del cache[key]
     if k in flips:
         M = M.conj()
-    return complex(M[0, 0])
+    return complex(M[0] if reuse_steps else M[0, 0])
 
 
 def _strang(lam, D, beta, U, g, dt, flips):
@@ -503,6 +535,9 @@ def _strang(lam, D, beta, U, g, dt, flips):
 #: the series truncation when none is given: the cosine count for the plane, the (angular, radial) pair for the
 #: round pores
 DEFAULT_MODES = {"plane": 24, "cylinder": (24, 18), "sphere": (24, 18)}
+
+#: The (angular, radial) truncation for a turning waveform in the completed mode space.
+VECTOR_DEFAULT_MODES = {"cylinder": (12, 6), "sphere": (6, 5)}
 
 
 class MatrixPore:
@@ -786,10 +821,72 @@ def _free_axial_signal(eff, dt, diffusivity):
     return complex(np.exp(-GAMMA ** 2 * float(diffusivity) * exponent))
 
 
+def _sphere_axes(pore, n_modes):
+    """The completed sphere basis and its three Cartesian position matrices."""
+    lam, Z, rotate_y = _sphere_basis(pore, n_modes)
+    R = rotate_y(np.pi / 2)
+    X = R @ Z @ R.T
+    l_max, n_radial = n_modes
+    m = np.concatenate([np.tile(np.arange(-l, l + 1), n_radial) for l in range(l_max + 1)])
+    phase = np.exp(-0.5j * np.pi * m)
+    Y = phase[:, None] * X * phase.conj()[None, :]
+    return lam, np.stack([X, Y, Z])
+
+
+def _vector_modes(shape, n_modes):
+    if n_modes is None:
+        return VECTOR_DEFAULT_MODES[shape]
+    modes = _real_array("n_modes", n_modes)
+    if (modes.shape != (2,) or not np.all(np.isfinite(modes)) or np.any(modes != np.floor(modes))
+            or modes[0] < 0 or modes[1] < 1):
+        raise ValueError("n_modes must be an integer pair (non-negative angular order, positive radial count)")
+    return int(modes[0]), int(modes[1])
+
+
+def _vector_signal(shape, g, dt, D, size_m, n_modes):
+    if not isinstance(shape, str) or shape not in VECTOR_DEFAULT_MODES:
+        raise ValueError(f"shape must be 'sphere' or 'cylinder' for a three-axis waveform, got {shape!r}")
+    g = _real_array("g_axis", g)
+    if g.ndim != 2 or g.shape[1] != 3 or len(g) == 0 or not np.all(np.isfinite(g)):
+        raise ValueError("g_axis must be a non-empty, finite array of shape (n_steps, 3)")
+
+    for name, value in (("dt", dt), ("D", D), ("size_m", size_m)):
+        v = _real_array(name, value)
+        if v.ndim != 0 or not np.isfinite(v) or v < 0 or (v == 0 and name != "D"):
+            raise ValueError(f"{name} must be a finite {'non-negative' if name == 'D' else 'positive'} scalar")
+    dt, D, size_m = float(dt), float(D), float(size_m)
+    modes = _vector_modes(shape, n_modes)
+    if shape == "sphere":
+        pore = MatrixPore(shape, size_m, D, n_modes=modes)
+        lam, axes = _sphere_axes(pore, modes)
+        return float(abs(_echo(lam, D, axes, g, dt, reuse_steps=True)))
+
+    axial = _free_axial_signal(g[:, 2], dt, D)
+    pore = MatrixPore(shape, size_m, D, n_modes=modes)
+    lam, X, rotate_z = _cylinder_basis(pore, modes)
+    R = rotate_z(np.pi / 2)
+    axes = np.stack([X, R @ X @ R.T])
+    return float(abs(_echo(lam, D, axes, g[:, :2], dt, reuse_steps=True) * axial))
+
+
 def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
-    """The restricted signal's magnitude for a single projected 1-D gradient schedule (T/m) at step ``dt``
-    (s), diffusivity ``D`` (m^2/s) and pore ``size_m`` -- the functional entry point for a caller that wants a
-    number rather than :class:`MatrixPore`'s object API."""
+    """The restricted signal magnitude for a gradient waveform (T/m) at step ``dt`` (s) and diffusivity ``D`` (m^2/s).
+
+    A projected 1-D waveform uses the :class:`MatrixPore` path and :data:`DEFAULT_MODES`. A waveform shaped
+    ``(n_steps, 3)`` is supported for a sphere or an infinite cylinder of diameter ``size_m`` (m). Give the cylinder
+    waveform in the pore frame, with ``x, y`` transverse and ``z`` along the axis. The free axial factor requires
+    zero net axial gradient area (up to rounding). Fold the sign of each lobe after refocusing into the waveform.
+
+    The vector path treats each sample as constant throughout its step. It uses :data:`VECTOR_DEFAULT_MODES` unless
+    ``n_modes=(angular, radial)`` is given. Increase both mode counts to measure the truncation change. For a sampled
+    continuous waveform, resample it at half ``dt`` to measure the waveform discretization change independently.
+    """
+    try:
+        g = np.asarray(g_axis)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("g_axis must be a gradient array") from exc
+    if g.ndim != 1:
+        return _vector_signal(shape, g, dt, D, size_m, n_modes)
     return float(abs(MatrixPore(shape, size_m, D, n_modes=n_modes).signal(g_axis, dt)))
 
 
