@@ -28,6 +28,23 @@ the matrix exponential for its constant gradient, including waveforms with more 
 shared by all occurrences of the same gradient vector (its transverse part for a cylinder). Runs of different
 lengths use powers of the propagator for their common time interval. A pause uses diagonal mode decay.
 
+For example, take a radius of 8 µm, ``D = 3 µm²/ms``, and sample
+``0.2 * (cos(2πu) sin(πu), sin(2πu) sin(πu), 0.8 cos(3πu))`` T/m at the midpoints of 30 equal steps over
+15 ms, with ``u`` the fraction of the total time. The absolute changes in signal for the two refinements are:
+
+========  ==================================  ============================
+Pore      More angular and radial modes       Resample at half the step
+========  ==================================  ============================
+Sphere    (6, 5) to (7, 6), 1.15e-6           7.59e-4
+Cylinder  (12, 6) to (14, 8), 3.92e-7         8.48e-4
+========  ==================================  ============================
+
+Splitting each original constant step into two identical half-steps gives the same signal at the displayed
+precision. For this example the vector defaults retain 245 sphere or 150 cylinder modes. On an AMD Ryzen 7 PRO
+8700GE, the full call with cached radial quadrature takes about 1.3 s (sphere) or 0.32 s (cylinder) of CPU time with
+one BLAS thread. A 30-step waveform with two constant lobes and a pause takes about 0.10 s or 0.025 s,
+respectively, at the same truncation.
+
 :class:`PeriodicPore` is the closed curve walked along its arc length: the Fourier modes of the circle of its
 perimeter, and a position matrix per axis of the curve's plane built from the Fourier coefficients of its coordinates
 (the circle, or the closed polygon through given points). It is the cross-section of the surface of a straight tube

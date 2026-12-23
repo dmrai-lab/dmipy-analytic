@@ -5,6 +5,8 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- `matrix_restricted_signal` accepts gradients that turn in a sphere or cylinder. A cylinder combines restricted
+  diffusion across its cross-section with free diffusion along its axis.
 - **New `dmipy_analytic.dde`: the DDE signal against the angle `psi` between the two blocks.** `gaussian_dde` and
   `dde_btensor` give `exp(-<B(psi), D>)` with the summed two-block b-tensor `b (n1 n1^T + n2 n2^T)` (exact, any mixing
   time: each block's q-area is zero, so there is no cross term). `restricted_dde` gives the signal of a cylinder
