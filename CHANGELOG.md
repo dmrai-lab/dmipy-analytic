@@ -26,7 +26,7 @@ the project follows [Semantic Versioning](https://semver.org/).
   changes). A default that would need more than 3000 states (a sphere of 40 um radius at 0.2 or 0.6 T/m: (16, 14),
   (22, 20)) is refused by name with the `n_modes` that would do; an `n_modes` you give is used as given, and one below
   the rule is warned about with the count that would do. Every case at the old counts (radius up to 10 um at 0.6 T/m, and
-  smaller gradients) keeps its value bit for bit and its run time; no committed number moves. Cost: sphere turning at 20
+  smaller gradients) keeps its value to 3e-15 and its run time; no committed number moves. Cost: sphere turning at 20
   um and 0.6 T/m, (12, 10), 1690 states, takes about 270 s instead of 1 s (one dense matrix exponential per distinct
   gradient vector); the cylinder at 40 um and 0.6 T/m, (22, 20), 31 s instead of 0.2 s.
 - `matrix_restricted_signal` accepts gradients that turn in a sphere or cylinder. A cylinder combines restricted

@@ -1106,7 +1106,6 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
     The vector path treats each sample as constant throughout its step. Increase both mode counts to measure the
     truncation change. For a sampled continuous waveform, resample it at half ``dt`` to measure the waveform
     discretization change independently.
-    For blocks that each keep one direction, a faster exact calculation that rotates the state between blocks is planned.
     """
     try:
         g = np.asarray(g_axis)
