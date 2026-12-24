@@ -20,7 +20,7 @@ from scipy import special
 
 from dmipy_analytic import dde
 from dmipy_analytic.constants import GAMMA
-from dmipy_analytic.restricted.matrix_method import MatrixPore, matrix_restricted_signal
+from dmipy_analytic.restricted.matrix_method import MatrixPore, _cylinder_basis, _sphere_basis, matrix_restricted_signal
 
 D0 = 2e-9
 A = 5e-6          # pore radius, m
@@ -178,7 +178,7 @@ def test_cylinder_rotated_position_operator_is_y_by_direct_quadrature():
     ``y = r sin(theta)``, quadratured here from the Bessel functions and the Neumann roots."""
     n_modes = (4, 3)
     pore = MatrixPore("cylinder", 2 * A, D0, n_modes=n_modes)
-    lam, B, rot = dde._cylinder_basis(pore, n_modes)
+    lam, B, rot = _cylinder_basis(pore, n_modes)
     By = rot(np.pi / 2) @ B @ rot(np.pi / 2).T
     m_max, n_max = n_modes
     m = np.repeat(np.arange(m_max + 1), n_max)
@@ -215,7 +215,7 @@ def test_sphere_position_operators_by_direct_quadrature():
     n_modes = (3, 2)
     l_max, n_max = n_modes
     pore = MatrixPore("sphere", 2 * A, D0, n_modes=n_modes)
-    lam, B, rot = dde._sphere_basis(pore, n_modes)
+    lam, B, rot = _sphere_basis(pore, n_modes)
     Bx = rot(np.pi / 2) @ B @ rot(np.pi / 2).T
     states = [(l, n, m) for l in range(l_max + 1) for n in range(n_max) for m in range(-l, l + 1)]
     assert len(states) == len(lam)
@@ -251,7 +251,7 @@ def test_sphere_position_operators_by_direct_quadrature():
 
 def test_cylinder_ground_mode_is_invariant_under_the_rotation():
     pore = MatrixPore("cylinder", 2 * A, D0, n_modes=(4, 3))
-    _, B, rot = dde._cylinder_basis(pore, (4, 3))
+    _, B, rot = _cylinder_basis(pore, (4, 3))
     for psi in (0.3, 1.9):
         R = rot(psi)
         npt.assert_allclose(R @ R.T, np.eye(len(B)), atol=1e-13)
@@ -288,3 +288,17 @@ def test_waveform_refuses_negative_or_nonfinite_mixing_time(tm):
         dde.dde_waveform(0.05, DELTA, BIG_DELTA, tm, DT)
     with pytest.raises(ValueError, match="tm = "):
         dde.restricted_dde("cylinder", 0.1, 0.05, DELTA, BIG_DELTA, tm, D0, 2 * A, DT)
+
+
+def test_restricted_dde_default_uses_the_checked_vector_solver():
+    angles = np.array([0.3, 0.8])
+    g, tm, target = 0.4, 0.0, 3e-5
+    a1, a2 = dde.dde_waveform(g, DELTA, BIG_DELTA, tm, DT)
+    args = (DT, D0, 2 * A)
+    expected = [matrix_restricted_signal("sphere", np.column_stack(
+        (a2 * np.sin(angle), np.zeros_like(a1), a1 + a2 * np.cos(angle))), *args, target_error=target)
+        for angle in angles]
+    actual, info = dde.restricted_dde("sphere", angles, g, DELTA, BIG_DELTA, tm, D0, 2 * A, DT,
+                                     target_error=target, return_info=True)
+    npt.assert_allclose(actual, expected, rtol=0, atol=1e-14)
+    assert all(row.truncation_error <= target for row in info)

@@ -4,6 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **The matrix method measures mode truncation for cylinder and sphere waveforms.** The default angular and radial
+  orders follow the waveform’s peak q and diffusion length and are checked at a larger basis.
+  `target_error` controls the absolute tolerance and `return_info=True` reports both pairs and the measured
+  change. An unaffordable calculation raises an error and an explicit pair above the tolerance warns.
+  Turning waveforms use sparse exponential actions when dense propagation would be costly.
 
 - **`matrix_restricted_signal` warns before a calculation estimated to take more than ten seconds.** The
   warning gives the state count, an approximate time, and the largest affordable truncation by state count

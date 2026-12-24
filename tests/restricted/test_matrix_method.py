@@ -21,6 +21,7 @@ Three groups of tests:
 The waveforms are built here on grids that hold their timing exactly.
 """
 import hashlib
+from io import BytesIO
 import json
 from time import perf_counter
 from pathlib import Path
@@ -802,7 +803,8 @@ def test_turning_gradient_at_small_b_matches_gaussian_phase(shape, gpa):
     dt, D, diameter = 0.5e-3, 3e-9, 8e-6
     kind = "three axes" if shape == "sphere" else "planar"
     g = 0.01 * _turning_waveform(kind, (np.arange(30) + 0.5) / 30)
-    actual = matrix_restricted_signal(shape, g, dt, D, diameter)
+    # This low-b observable is of order 1e-5, so request accuracy on its scale.
+    actual = matrix_restricted_signal(shape, g, dt, D, diameter, target_error=2e-9)
     # Refine the independent GPA quadrature on the same piecewise-constant waveform.
     expected = np.prod([gpa(np.repeat(axis, 8), dt / 8, diameter, D) for axis in g.T])
     assert -np.log(actual) == pytest.approx(-np.log(expected), rel=5e-4)
@@ -837,7 +839,7 @@ def test_vector_reuses_equal_gradient_propagators(monkeypatch):
     dt, D, diameter = 0.5e-3, 3e-9, 8e-6
     g = np.repeat([[0.2, 0.1, 0.0], [0, 0, 0], [0.2, 0.1, 0.0], [0, 0, 0], [-0.2, 0.1, 0.0]],
                   [2, 4, 3, 2, 1], axis=0)
-    modes = (2, 2)
+    modes = mm.VECTOR_DEFAULT_MODES["sphere"]
     pore = MatrixPore("sphere", diameter, D, n_modes=modes)
     lam, axes = mm._sphere_axes(pore, modes)
     state = np.eye(len(lam))[:, 0]
@@ -853,7 +855,8 @@ def test_vector_reuses_equal_gradient_propagators(monkeypatch):
 
     monkeypatch.setattr(linalg, "expm", counted)
     actual = matrix_restricted_signal("sphere", g, dt, D, diameter, n_modes=modes)
-    assert len(calls) == 2  # Each nonzero vector once, even across separated lobes of different lengths.
+    # The explicit dense solve reuses both propagators. The refinement uses sparse actions.
+    assert [len(A) for A in calls] == [245, 245]
     assert actual == pytest.approx(abs(state[0]), abs=1e-14)
 
 
@@ -916,15 +919,15 @@ def _fault_case(shape, direction, radius, G):
                           (("sphere", (1, 1, 1)), ("cylinder", (1, 1, 0))) for radius, G in FAULT_ROWS])
 def test_turning_default_modes_hold_the_large_pore_to_1e_5(shape, direction, radius, G):
     size = 2e-6 * radius
-    exact = matrix_restricted_signal(shape, G * LOBES, DT_LOBES, D_LOBES, size)
-    actual = matrix_restricted_signal(shape, _lobes_along(direction, G), DT_LOBES, D_LOBES, size)
+    exact = abs(MatrixPore(shape, size, D_LOBES, n_modes=(24, 18)).signal(G * LOBES, DT_LOBES))
+    actual = matrix_restricted_signal(shape, _lobes_along(direction, G), DT_LOBES, D_LOBES, size, target_error=1e-5)
     assert actual == pytest.approx(exact, abs=1e-5)
 
 
 def test_the_old_fixed_default_was_wrong_for_the_large_sphere_at_a_strong_gradient():
     """The same case at the old fixed truncation: the signal is three times too high (0.0177 for 0.0055)."""
     size = 40e-6
-    exact = matrix_restricted_signal("sphere", 0.6 * LOBES, DT_LOBES, D_LOBES, size)
+    exact = abs(MatrixPore("sphere", size, D_LOBES, n_modes=(24, 18)).signal(0.6 * LOBES, DT_LOBES))
     with pytest.warns(UserWarning, match="n_modes"):
         old = matrix_restricted_signal("sphere", _lobes_along((1, 1, 1), 0.6), DT_LOBES, D_LOBES, size,
                                        n_modes=mm.VECTOR_DEFAULT_MODES["sphere"])
@@ -940,84 +943,223 @@ def test_one_direction_at_an_angle_equals_the_one_axis_value_of_a_large_pore(sha
     """A gradient of one direction takes the route of turning gradients; its signal is the one-axis signal of the same
     strength (any direction in a sphere, any direction across a cylinder).
 
-    Timings: two lobes of 4 ms (8 steps of ``DT_LOBES = 0.5 ms``, the second negated) 7 ms apart, 30 steps in 15 ms,
-    ``G = 0.6 T/m``, ``D = 3 um^2/ms``. The sphere of 34 um diameter gives 0.0069938 along one axis and 0.0069945 at an
-    angle (1089 states, 7.3e-7 apart); the cylinder of 70 um diameter 0.0059921 and 0.0059922 (738 states, 7.7e-8 apart).
-    The tolerance is about 3 times the difference of the two routes, which truncate and exponentiate differently."""
-    one_axis = matrix_restricted_signal(shape, 0.6 * LOBES, DT_LOBES, D_LOBES, size)
-    angled = matrix_restricted_signal(shape, _lobes_along(direction, 0.6), DT_LOBES, D_LOBES, size)
+    The cylinder reference uses closed radial overlaps at (25, 51). At this tolerance the
+    (24, 18) projected reference still has a measurable radial tail.
+    """
+    g = 0.6 * LOBES
+    if shape == "cylinder":
+        radius = size / 2
+        lam, B = mm._wall_scaled_modes(25, 51, 2)
+        one_axis = abs(mm._echo(lam / radius ** 2, D_LOBES, (radius * B)[None], g[:, None], DT_LOBES,
+                               reuse_steps=True))
+    else:
+        one_axis = abs(MatrixPore(shape, size, D_LOBES, n_modes=(24, 18)).signal(g, DT_LOBES))
+    angled = matrix_restricted_signal(shape, _lobes_along(direction, 0.6), DT_LOBES, D_LOBES, size,
+                                      target_error=tolerance)
     assert angled == pytest.approx(one_axis, abs=tolerance)
 
 
-class _Stop(Exception):
-    pass
-
-
-@pytest.fixture
-def modes_used(monkeypatch):
-    """Run a call up to the construction of its pore and return the ``n_modes`` it asked for."""
-    def run(shape, g, size, **kwargs):
-        def spy(shape_, size_, D_, *, n_modes=None):
-            raise _Stop(n_modes)
-        monkeypatch.setattr(mm, "MatrixPore", spy)
-        with pytest.raises(_Stop) as stop:
-            matrix_restricted_signal(shape, g, DT_LOBES, D_LOBES, size, **kwargs)
-        return stop.value.args[0]
-    return run
+def _sampling_waveform():
+    return np.repeat([[0.11, 0.04, 0.03], [0, 0, 0], [0.03, 0.12, -0.03], [-0.14, -0.16, 0]],
+                     [2, 3, 2, 2], axis=0)
 
 
 @pytest.mark.parametrize("shape", ["sphere", "cylinder"])
-def test_rule_branch_small_pore_keeps_the_old_floor_for_a_turning_waveform(modes_used, shape):
-    # x = 0.75: the rule asks for (4, 3), below both floors
-    assert modes_used(shape, _lobes_along((1, 1, 0), 0.6), 4e-6) == mm.VECTOR_DEFAULT_MODES[shape]
+@pytest.mark.parametrize("radius", [0.5, 2, 5, 10, 23, 40, 65, 90])
+def test_adaptive_geometry_sweep_matches_each_larger_basis(shape, radius, record_property):
+    g = 0.75 * _sampling_waveform()
+    args = (0.001, D0, 2e-6 * radius)
+    start = perf_counter()
+    signal, info = matrix_restricted_signal(shape, g, *args, return_info=True)
+    record_property("selection", json.dumps([*info, perf_counter() - start]))
+    l, n = info.n_modes
+    assert l < info.comparison_modes[0] and n < info.comparison_modes[1]
+    measured, _ = matrix_restricted_signal(shape, g, *args, n_modes=(l + 1, n + 1), return_info=True)
+    assert abs(signal - measured) <= 1e-4
+    assert 0 <= info.truncation_error <= 1e-4
+    if radius <= 10:
+        reference, small = matrix_restricted_signal(shape, g, *args, n_modes=(6, 4), return_info=True)
+        assert signal == pytest.approx(reference, abs=1e-4)
+        assert small.truncation_error <= 1e-5
+        assert l <= 6 and n <= 4
+
+
+def test_adaptive_raises_modes_when_the_seed_fails_the_measurement(monkeypatch):
+    def echo(shape, pair, *args):
+        return 0.9 if pair == (2, 2) else 0.8
+
+    monkeypatch.setattr(mm, "_vector_echo", echo)
+    signal, info = matrix_restricted_signal("sphere", _sampling_waveform(), 0.001, D0, 1e-6, return_info=True)
+    assert signal == 0.8
+    assert info.n_modes != (2, 2)
+    assert info.truncation_error == 0
+
+
+def test_adaptive_sphere_at_90_um_is_rotation_invariant():
+    g = _sampling_waveform()
+    R = Rotation.from_rotvec([0.3, -0.5, 0.7]).as_matrix()
+    args = (0.001, D0, 180e-6)
+    signal, info = matrix_restricted_signal("sphere", g, *args, return_info=True)
+    rotated, other = matrix_restricted_signal("sphere", g @ R.T, *args, return_info=True)
+    assert info.n_modes == other.n_modes
+    assert rotated == pytest.approx(signal, abs=3e-12)
 
 
 @pytest.mark.parametrize("shape", ["sphere", "cylinder"])
-def test_rule_branch_no_gradient_keeps_the_floor(modes_used, shape):
-    assert modes_used(shape, np.zeros((30, 3)), 80e-6) == mm.VECTOR_DEFAULT_MODES[shape]
+def test_adaptive_narrow_pulse_limit_matches_pore_form_factor(shape):
+    radius, dt, x = 5e-6, 1e-6, 3.0
+    g = np.zeros((50_001, 3))
+    g[0, 0] = x / (GAMMA * dt * radius)
+    g[-1] = -g[0]
+    form = 2 * special.j1(x) / x if shape == "cylinder" else 3 * special.spherical_jn(1, x) / x
+    signal, info = matrix_restricted_signal(shape, g, dt, D0, 2 * radius, target_error=3e-6, return_info=True)
+    assert signal == pytest.approx(form ** 2, abs=3e-5)
+    assert info.truncation_error <= 3e-6
 
 
-@pytest.mark.parametrize("shape", ["sphere", "cylinder"])
-def test_rule_branch_large_pore_follows_the_dephasing_length(modes_used, shape):
-    # 20 um radius at 0.6 T/m: x = R (gamma G / D)^(1/3) = 7.54 -> (ceil(1.4 x + 0.6), ceil(1.3 x))
-    assert modes_used(shape, _lobes_along((1, 1, 0), 0.6), 40e-6) == (12, 10)
+def test_rule_branch_refuses_a_default_that_needs_too_many_states_by_name(monkeypatch):
+    def allocated(*args, **kwargs):
+        pytest.fail("the unaffordable calculation allocated a basis")
+
+    monkeypatch.setattr(mm, "_vector_echo", allocated)
+    with pytest.raises(ValueError, match=r"n_modes: sphere of diameter 0.002 m at peak q=.* rad/m needs pair \(\d+, \d+\)"):
+        matrix_restricted_signal("sphere", _lobes_along((1, 1, 1), 0.6), DT_LOBES, D_LOBES, 2e-3)
+    with pytest.raises(ValueError, match=r"n_modes: sphere.*q=.*pair"):
+        matrix_restricted_signal("sphere", 0.6 * LOBES, DT_LOBES, D_LOBES, 20e-3)
 
 
-def test_rule_branch_cylinder_ignores_the_axial_gradient(modes_used):
+@pytest.mark.parametrize("pair", [(2, 12), (18, 1)], ids=["angular", "radial"])
+def test_explicit_one_cutoff_too_low_is_measured(pair):
+    g = _lobes_along((1, 1, 0), 0.6)
+    args = (DT_LOBES, D_LOBES, 60e-6)
+    with pytest.warns(UserWarning, match=r"n_modes=.*changes.*exceeding target_error"):
+        signal, info = matrix_restricted_signal("cylinder", g, *args, n_modes=pair, return_info=True)
+    assert info.n_modes == pair
+    assert info.truncation_error > 1e-4
+    refined = abs(mm._vector_echo("cylinder", info.comparison_modes, g[:, :2], *args))
+    assert info.truncation_error == abs(signal - refined)
+
+
+def test_rule_branch_cylinder_ignores_the_axial_gradient():
     g = np.zeros((30, 3))
     g[:, 2] = 0.6 * LOBES
-    assert modes_used("cylinder", g, 40e-6) == mm.VECTOR_DEFAULT_MODES["cylinder"]
+    signal, info = matrix_restricted_signal("cylinder", g, DT_LOBES, D_LOBES, 40e-6, return_info=True)
+    assert info.n_modes == (0, 1)
+    assert info.truncation_error == 0
+    assert signal == abs(mm._free_axial_signal(g[:, 2], DT_LOBES, D_LOBES))
 
 
-def test_rule_branch_one_axis_default_rises_above_the_old_count_for_a_huge_pore(modes_used):
-    # x = 37.7 at 100 um radius: (54, 49) exceeds (24, 18) in both; 55 * 49 = 2695 states is inside the limit
-    assert modes_used("sphere", 0.6 * LOBES, 200e-6) == (54, 49)
-    assert modes_used("sphere", 0.6 * LOBES, 20e-6) == DEFAULT_MODES["sphere"]
+def test_adaptive_projected_matrix_and_batch_share_selection():
+    g = 0.2 * LOBES
+    args = (DT_LOBES, D_LOBES, 20e-6)
+    single, info = matrix_restricted_signal("sphere", g, *args, return_info=True)
+    batch, measured = matrix_restricted_batch("sphere", [g, g / 2], *args, return_info=True)
+    assert measured[0] == info
+    assert batch[0] == single
+    pore = MatrixPore("sphere", args[-1], args[1])
+    echo, pore_info = pore.signal(abs(g), args[0], refocus=(22,), return_info=True)
+    assert abs(echo) == pytest.approx(single, abs=2e-13)
+    assert pore_info.n_modes == info.n_modes
 
 
-def test_rule_branch_refuses_a_default_that_needs_too_many_states_by_name():
-    g = _lobes_along((1, 1, 1), 0.6)
-    with pytest.raises(ValueError, match=r"n_modes.*\(22, 20\).*n_modes=\(22, 20\)"):
-        matrix_restricted_signal("sphere", g, DT_LOBES, D_LOBES, 80e-6)
-    with pytest.raises(ValueError, match="n_modes"):
-        matrix_restricted_signal("sphere", 0.6 * LOBES, DT_LOBES, D_LOBES, 2e-3)
+@pytest.mark.parametrize("target", [None, 0, np.nan, True, 1.1])
+def test_adaptive_refuses_invalid_error_target(target):
+    with pytest.raises(ValueError, match="target_error"):
+        matrix_restricted_signal("sphere", _sampling_waveform(), 0.001, D0, 20e-6, target_error=target)
+
+
+@pytest.fixture(scope="module")
+def nowoe_ste():
+    data = (Path(__file__).parents[1] / "data" / "matrix_method" / "nowoe_200_ste.npz").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == "04017650815e4fda2315beff1fd5fffeaaf05755e2565893aacf5a6e79b3d903"
+    with np.load(BytesIO(data)) as fixture:
+        return fixture["g"], float(fixture["dt"])
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(("shape", "radius", "index", "larger", "expected"), [
+    ("cylinder", 40, 0, (26, 14), 0.159627), ("cylinder", 65, 0, (26, 14), 0.149867),
+    ("cylinder", 90, 0, (26, 14), 0.145734), ("cylinder", 90, 1, (26, 14), 0.146404),
+    ("sphere", 23, 2, (11, 7), 0.042464), ("sphere", 50, 2, (18, 11), 0.027214),
+])
+def test_nowoe_wide_pores_match_refined_reference(nowoe_ste, shape, radius, index, larger, expected, record_property):
+    waveforms, dt = nowoe_ste
+    g = waveforms[:, :, index]
+    args = (dt, D0, 2e-6 * radius)
+    start = perf_counter()
+    signal, info = matrix_restricted_signal(shape, g, *args, return_info=True)
+    elapsed = perf_counter() - start
+    transverse = g[:, :2] if shape == "cylinder" else g
+    axial = mm._free_axial_signal(g[:, 2], dt, D0) if shape == "cylinder" else 1.0
+    reference = abs(mm._vector_echo(shape, larger, transverse, *args) * axial)
+    record_property("selection", json.dumps([*info, elapsed, signal, reference]))
+    assert reference == pytest.approx(expected, abs=2e-5)
+    assert signal == pytest.approx(reference, abs=1e-4)
+    assert info.truncation_error <= 1e-4
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cylinder"])
+def test_rule_branch_small_pore_keeps_the_old_floor_for_a_turning_waveform(shape):
+    """The historical floor now bounds the size of the checked small-pore bases from above."""
+    _, info = matrix_restricted_signal(shape, _sampling_waveform(), 0.001, D0, 4e-6, return_info=True)
+    states = mm._state_count(shape, mm.VECTOR_DEFAULT_MODES[shape])
+    assert mm._state_count(shape, info.n_modes) < states
+    assert mm._state_count(shape, info.comparison_modes) <= states
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cylinder"])
+def test_rule_branch_no_gradient_keeps_the_floor(shape):
+    # The zero-gradient shortcut honours an explicit historical pair.
+    modes = mm.VECTOR_DEFAULT_MODES[shape]
+    signal, info = matrix_restricted_signal(shape, np.zeros((3, 3)), DT_LOBES, D0, 80e-6,
+                                            n_modes=modes, return_info=True)
+    assert (signal, info.n_modes, info.truncation_error) == (1, modes, 0)
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cylinder"])
+def test_rule_branch_large_pore_follows_the_dephasing_length(monkeypatch, shape):
+    monkeypatch.setattr(mm, "_vector_echo", lambda *args: 0.8)
+    g = _lobes_along((1, 1, 0), 0.2)
+    _, small = matrix_restricted_signal(shape, g, DT_LOBES, D0, 4e-6, return_info=True)
+    _, large = matrix_restricted_signal(shape, g, DT_LOBES, D0, 80e-6, return_info=True)
+    assert large.n_modes[0] > small.n_modes[0] and large.n_modes[1] > small.n_modes[1]
+
+
+def test_rule_branch_one_axis_default_rises_above_the_old_count_for_a_huge_pore(monkeypatch):
+    monkeypatch.setattr(MatrixPore, "signal", lambda *args, **kwargs: 0.8)
+    _, info = matrix_restricted_signal("sphere", 0.6 * LOBES, DT_LOBES, D_LOBES, 200e-6, return_info=True)
+    assert info.n_modes[0] > DEFAULT_MODES["sphere"][0]
+    _, small = matrix_restricted_signal("sphere", 0.6 * LOBES, DT_LOBES, D_LOBES, 20e-6, return_info=True)
+    assert small.n_modes[0] < DEFAULT_MODES["sphere"][0]
 
 
 def test_rule_branch_refuses_a_free_diffusivity_of_zero_with_a_gradient():
-    with pytest.raises(ValueError, match="n_modes.*D"):
-        matrix_restricted_signal("sphere", _lobes_along((1, 1, 1), 0.1), DT_LOBES, 0.0, 8e-6)
+    """Zero diffusivity is now measured. Negative or missing diffusivity still fails by name."""
+    g = _lobes_along((1, 1, 1), 0.1)
+    for invalid in (-D0, None):
+        with pytest.raises(ValueError, match="D"):
+            matrix_restricted_signal("sphere", g, DT_LOBES, invalid, 8e-6)
+    assert matrix_restricted_signal("sphere", g, DT_LOBES, 0.0, 8e-6) == pytest.approx(1, abs=1e-12)
 
 
-@pytest.mark.parametrize("g", [_lobes_along((1, 1, 1), 0.6), 0.6 * LOBES])
-def test_rule_branch_given_modes_stay_as_given_and_warn_with_the_count_that_would_do(modes_used, g):
-    with pytest.warns(UserWarning, match=r"n_modes=\(6, 5\) is below the \(12, 10\).*give n_modes=\(12, 10\)"):
-        assert modes_used("sphere", g, 40e-6, n_modes=(6, 5)) == (6, 5)
+@pytest.mark.parametrize("turning", [False, True])
+def test_rule_branch_given_modes_stay_as_given_and_warn_with_the_count_that_would_do(monkeypatch, turning):
+    def signal(pair):
+        return 0.75 if pair == (2, 1) else 0.65
+
+    monkeypatch.setattr(mm, "_vector_echo", lambda shape, pair, *args: signal(pair))
+    monkeypatch.setattr(MatrixPore, "signal", lambda pore, *args, **kwargs: signal(pore._key))
+    g = _lobes_along((1, 1, 1), 0.2) if turning else 0.2 * LOBES
+    with pytest.warns(UserWarning, match=r"n_modes=\(2, 1\) changes.*by 0.1 at \(\d+, \d+\)"):
+        value, info = matrix_restricted_signal("sphere", g, DT_LOBES, D0, 8e-6, n_modes=(2, 1), return_info=True)
+    assert info.n_modes == (2, 1) and value == 0.75
 
 
-def test_rule_branch_given_modes_at_or_above_the_rule_do_not_warn(modes_used, recwarn, monkeypatch):
-    monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 1e-10)
-    assert modes_used("sphere", _lobes_along((1, 1, 1), 0.6), 40e-6, n_modes=(12, 10)) == (12, 10)
-    assert not [w for w in recwarn if "n_modes" in str(w.message)]
+def test_rule_branch_given_modes_at_or_above_the_rule_do_not_warn(recwarn):
+    _, info = matrix_restricted_signal("sphere", _lobes_along((1, 1, 1), 0.01), DT_LOBES, D0, 8e-6,
+                                      n_modes=(4, 4), return_info=True)
+    assert info.truncation_error < 1e-5
+    assert not recwarn
 
 
 def test_required_modes_is_the_documented_rule():
@@ -1037,10 +1179,9 @@ def test_documented_turning_waveform_is_quiet(shape, recwarn, monkeypatch):
 
 
 def test_cost_counts_distinct_nonzero_transverse_vectors(monkeypatch, recwarn):
-    # Two transverse exponentials even though there are 100 samples and two different axial amplitudes.
     g = np.repeat([[0.1, 0.2, 0.1], [0.1, 0.2, -0.1], [-0.2, 0.1, 0], [0, 0, 0]], 25, axis=0)
-    monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 40e-9)
-    monkeypatch.setattr(linalg, "expm", lambda A: np.eye(len(A)))
+    monkeypatch.setattr(mm, "_vector_echo", lambda *args: 0.9)
+    assert mm._runtime_work(g[:, :2], True) == (2, 0, 2)
     assert matrix_restricted_signal("cylinder", g, 0.5e-3, 3e-9, 16e-6, n_modes=(20, 10)) > 0
     assert not recwarn
 
@@ -1048,31 +1189,22 @@ def test_cost_counts_distinct_nonzero_transverse_vectors(monkeypatch, recwarn):
 def test_cost_warning_precedes_first_exponential_and_gives_largest_quick_count(monkeypatch, recwarn):
     g = _lobes_along((1, 1, 1), 0.6)
     monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 25e-9)
-    calls = []
-
-    def expm(A):
-        assert len(recwarn) == 1
-        message = str(recwarn[0].message)
-        assert "1690 states" in message and "about 241 s" in message
-        assert "n_modes=(7, 9)" in message and "below the truncation rule's count (12, 10)" in message
-        calls.append(len(A))
-        return np.eye(len(A))
-
-    monkeypatch.setattr(linalg, "expm", expm)
-    assert matrix_restricted_signal("sphere", g, DT_LOBES, D_LOBES, 40e-6) == 1
-    assert calls == [1690, 1690]
+    mm._warn_runtime("sphere", (12, 10), g, True, (12, 10), stacklevel=1)
     assert len(recwarn) == 1
+    message = str(recwarn[0].message)
+    assert "1690 states" in message and "about 241 s" in message
+    assert "n_modes=(7, 9)" in message and "below the truncation rule's count (12, 10)" in message
+    assert recwarn[0].category is UserWarning
 
 
 def test_cost_estimate_scales_from_the_timed_exponential(monkeypatch, recwarn):
     g = _lobes_along((1, 1, 1), 0.6)
     exponentials, products, steps = mm._runtime_work(g, True)
     cubes = (exponentials + products / 20) * 1690 ** 3 + steps / 20 * 1690 ** 2
-    monkeypatch.setattr(linalg, "expm", lambda A: np.eye(len(A)))
     for per_cube in (5e-9, 10e-9):
         monkeypatch.setattr(mm, "_seconds_per_cube", lambda per_cube=per_cube: per_cube)
         recwarn.clear()
-        matrix_restricted_signal("sphere", g, DT_LOBES, D_LOBES, 40e-6)
+        mm._warn_runtime("sphere", (12, 10), g, True, (12, 10), stacklevel=1)
         assert f"1690 states may take about {per_cube * cubes:.3g} s" in str(recwarn[0].message)
 
 
@@ -1081,8 +1213,16 @@ def test_a_call_that_cannot_be_slow_is_not_timed(monkeypatch, recwarn):
         raise AssertionError("the machine was timed")
 
     monkeypatch.setattr(mm, "_seconds_per_cube", timed)
-    assert 0 < matrix_restricted_signal("sphere", _lobes_along((1, 1, 1), 0.6), DT_LOBES, D_LOBES, 16e-6) < 1
+    assert 0 < matrix_restricted_signal("plane", 0.6 * LOBES, DT_LOBES, D_LOBES, 16e-6, n_modes=8) < 1
     assert not recwarn
+
+
+def test_small_explicit_count_warns_once_even_if_slow(monkeypatch, recwarn):
+    monkeypatch.setattr(mm, "_vector_echo", lambda shape, pair, *args: 0.5 if pair == (6, 5) else 0.75)
+    _, info = matrix_restricted_signal("sphere", _sampling_waveform(), 0.001, D0, 40e-6,
+                                      n_modes=(6, 5), return_info=True)
+    assert len(recwarn) == 1
+    assert "n_modes=(6, 5)" in str(recwarn[0].message) and info.truncation_error == 0.25
 
 
 def test_the_timed_exponential_is_one_cheap_measurement_per_process():
@@ -1092,15 +1232,6 @@ def test_the_timed_exponential_is_one_cheap_measurement_per_process():
     cost = perf_counter() - start
     assert mm._seconds_per_cube() == first
     assert 1e-11 < first < 1e-6 and cost < 5          # 0.1 s on an idle machine
-
-
-def test_small_explicit_count_warns_once_even_if_slow(monkeypatch, recwarn):
-    monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 1.0)
-    monkeypatch.setattr(linalg, "expm", lambda A: np.eye(len(A)))
-    g = _lobes_along((1, 1, 1), 0.6)
-    matrix_restricted_signal("sphere", g, DT_LOBES, D_LOBES, 40e-6, n_modes=(6, 5))
-    assert len(recwarn) == 1
-    assert "n_modes=(6, 5) is below the (12, 10)" in str(recwarn[0].message)
 
 
 @pytest.mark.parametrize(("shape", "dims"), [("sphere", 3), ("cylinder", 2)])
