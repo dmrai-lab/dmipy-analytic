@@ -76,6 +76,7 @@ from collections import Counter
 from functools import lru_cache
 import warnings
 from math import gcd
+from time import perf_counter
 
 import numpy as np
 
@@ -602,9 +603,11 @@ _ANGULAR_SLOPE, _ANGULAR_OFFSET, _RADIAL_SLOPE = 1.4, 0.6, 1.3
 #: gradient vector, memory growing with the square): the caller gives ``n_modes`` to take the cost knowingly.
 _MAX_DEFAULT_STATES = 3000
 _WARN_SECONDS = 10
-# Cube-scaled costs fitted to the turning examples with 150 to 1690 states and 1 or 4 BLAS threads.
-# The plane uses the sphere's coefficient for a dense complex exponential.
-_EXPM_SECONDS_PER_CUBE = {"plane": 22e-9, "sphere": 22e-9, "cylinder": 27e-9}
+#: A calculation that takes under :data:`_WARN_SECONDS` even at this many seconds per cubed state of a dense complex
+#: matrix exponential (ten times slower than one thread of a current laptop) cannot warrant a warning, so the
+#: machine is not timed for it.
+_SLOWEST_SECONDS_PER_CUBE = 1e-7
+_PROBE_STATES = 128
 
 
 class MatrixPore:
@@ -1006,15 +1009,44 @@ def _quick_modes(shape, modes, state_limit, turning):
     return best
 
 
+@lru_cache(maxsize=None)
+def _seconds_per_cube():
+    """Seconds per cubed state of one dense complex matrix exponential on this machine, now: the best of two timings
+    of a ``_PROBE_STATES``-state exponential after one warm-up (about 0.1 s in all, taken once per process). The
+    generator of the probe has a norm of the order of 10, as a pore's does (a few squarings); the exponentials of a
+    pore then cost this per ``n ** 3`` to within a factor of about 1.5. The estimate counts the exponentials and
+    products only: the first call at an ``n_modes`` also builds the mode matrices, which the process keeps
+    (for a cylinder at (20, 18), 12 s on one thread)."""
+    expm = need("scipy.linalg").expm
+    n = _PROBE_STATES
+    rng = np.random.default_rng(0)
+    A = rng.standard_normal((n, n))
+    H = 4.0 * (0.3 * np.diag(np.arange(n) / n) + 0.5j * (A + A.T) / np.sqrt(n))
+    expm(-H)
+    best = float("inf")
+    for _ in range(2):
+        start = perf_counter()
+        expm(-H)
+        best = min(best, perf_counter() - start)
+    return best / n ** 3
+
+
 def _warn_runtime(shape, modes, g, turning, required, stacklevel):
     exponentials, products, steps = _runtime_work(g, turning)
     if not (exponentials or products or steps):
         return
     states = modes + 1 if shape == "plane" else _state_count(shape, modes, turning)
 
-    def seconds(n):
+    def cubes(n):
         # A dense product costs roughly one twentieth of the small Padé exponential.
-        return _EXPM_SECONDS_PER_CUBE[shape] * ((exponentials + products / 20) * n ** 3 + steps / 20 * n ** 2)
+        return (exponentials + products / 20) * n ** 3 + steps / 20 * n ** 2
+
+    if _SLOWEST_SECONDS_PER_CUBE * cubes(states) <= _WARN_SECONDS:
+        return                  # quick on any machine: no need to time this one
+    per_cube = _seconds_per_cube()
+
+    def seconds(n):
+        return per_cube * cubes(n)
 
     estimate = seconds(states)
     if estimate <= _WARN_SECONDS:
@@ -1098,7 +1130,8 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
     ``D = 3 um^2/ms``) that keeps the signal within 1e-5 of its converged value (the measured error is in the changelog).
     A default that would need more than 3000 states is refused by name, with the ``n_modes`` that would do. A
     ``n_modes`` you give is used as given; one below the rule's count is warned about, with the count that would do.
-    A calculation estimated to take more than ten seconds warns before it starts and suggests an affordable truncation.
+    A calculation estimated to take more than ten seconds warns before it starts and suggests an affordable truncation;
+    the estimate scales from one matrix exponential timed on this machine.
 
     The vector path treats each sample as constant throughout its step. Increase both mode counts to measure the
     truncation change. For a sampled continuous waveform, resample it at half ``dt`` to measure the waveform

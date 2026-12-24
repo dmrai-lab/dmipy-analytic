@@ -22,6 +22,7 @@ The waveforms are built here on grids that hold their timing exactly.
 """
 import hashlib
 import json
+from time import perf_counter
 from pathlib import Path
 
 import mpmath as mp
@@ -1014,7 +1015,7 @@ def test_rule_branch_given_modes_stay_as_given_and_warn_with_the_count_that_woul
 
 
 def test_rule_branch_given_modes_at_or_above_the_rule_do_not_warn(modes_used, recwarn, monkeypatch):
-    monkeypatch.setitem(mm._EXPM_SECONDS_PER_CUBE, "sphere", 1e-10)
+    monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 1e-10)
     assert modes_used("sphere", _lobes_along((1, 1, 1), 0.6), 40e-6, n_modes=(12, 10)) == (12, 10)
     assert not [w for w in recwarn if "n_modes" in str(w.message)]
 
@@ -1037,7 +1038,7 @@ def test_documented_turning_waveform_is_quiet(shape, recwarn):
 def test_cost_counts_distinct_nonzero_transverse_vectors(monkeypatch, recwarn):
     # Two transverse exponentials even though there are 100 samples and two different axial amplitudes.
     g = np.repeat([[0.1, 0.2, 0.1], [0.1, 0.2, -0.1], [-0.2, 0.1, 0], [0, 0, 0]], 25, axis=0)
-    monkeypatch.setitem(mm._EXPM_SECONDS_PER_CUBE, "cylinder", 40e-9)
+    monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 40e-9)
     monkeypatch.setattr(linalg, "expm", lambda A: np.eye(len(A)))
     assert matrix_restricted_signal("cylinder", g, 0.5e-3, 3e-9, 16e-6, n_modes=(20, 10)) > 0
     assert not recwarn
@@ -1045,7 +1046,7 @@ def test_cost_counts_distinct_nonzero_transverse_vectors(monkeypatch, recwarn):
 
 def test_cost_warning_precedes_first_exponential_and_gives_largest_quick_count(monkeypatch, recwarn):
     g = _lobes_along((1, 1, 1), 0.6)
-    monkeypatch.setitem(mm._EXPM_SECONDS_PER_CUBE, "sphere", 25e-9)
+    monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 25e-9)
     calls = []
 
     def expm(A):
@@ -1062,8 +1063,38 @@ def test_cost_warning_precedes_first_exponential_and_gives_largest_quick_count(m
     assert len(recwarn) == 1
 
 
+def test_cost_estimate_scales_from_the_timed_exponential(monkeypatch, recwarn):
+    g = _lobes_along((1, 1, 1), 0.6)
+    exponentials, products, steps = mm._runtime_work(g, True)
+    cubes = (exponentials + products / 20) * 1690 ** 3 + steps / 20 * 1690 ** 2
+    monkeypatch.setattr(linalg, "expm", lambda A: np.eye(len(A)))
+    for per_cube in (5e-9, 10e-9):
+        monkeypatch.setattr(mm, "_seconds_per_cube", lambda per_cube=per_cube: per_cube)
+        recwarn.clear()
+        matrix_restricted_signal("sphere", g, DT_LOBES, D_LOBES, 40e-6)
+        assert f"1690 states may take about {per_cube * cubes:.3g} s" in str(recwarn[0].message)
+
+
+def test_a_call_that_cannot_be_slow_is_not_timed(monkeypatch, recwarn):
+    def timed():
+        raise AssertionError("the machine was timed")
+
+    monkeypatch.setattr(mm, "_seconds_per_cube", timed)
+    assert 0 < matrix_restricted_signal("sphere", _lobes_along((1, 1, 1), 0.6), DT_LOBES, D_LOBES, 16e-6) < 1
+    assert not recwarn
+
+
+def test_the_timed_exponential_is_one_cheap_measurement_per_process():
+    mm._seconds_per_cube.cache_clear()
+    start = perf_counter()
+    first = mm._seconds_per_cube()
+    cost = perf_counter() - start
+    assert mm._seconds_per_cube() == first
+    assert 1e-11 < first < 1e-6 and cost < 0.5
+
+
 def test_small_explicit_count_warns_once_even_if_slow(monkeypatch, recwarn):
-    monkeypatch.setitem(mm._EXPM_SECONDS_PER_CUBE, "sphere", 1.0)
+    monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 1.0)
     monkeypatch.setattr(linalg, "expm", lambda A: np.eye(len(A)))
     g = _lobes_along((1, 1, 1), 0.6)
     matrix_restricted_signal("sphere", g, DT_LOBES, D_LOBES, 40e-6, n_modes=(6, 5))
