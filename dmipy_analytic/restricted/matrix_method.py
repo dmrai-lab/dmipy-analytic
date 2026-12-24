@@ -975,7 +975,7 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
     waveform in the pore frame, with ``x, y`` transverse and ``z`` along the axis. The free axial factor requires
     zero net axial gradient area (up to rounding). Fold the sign of each lobe after refocusing into the waveform.
 
-    **Modes.** Without ``n_modes`` a sphere or cylinder takes the larger of the old fixed truncation
+    **Modes.** Without ``n_modes`` a sphere or cylinder takes the larger of the fixed minimum truncation
     (:data:`DEFAULT_MODES` projected, :data:`VECTOR_DEFAULT_MODES` turning) and :func:`required_modes`, the count the
     largest gradient asks for: with ``x = R / l_G``, the radius over the dephasing length
     ``l_G = (D / (gamma g_max))^(1/3)``, the angular order is ``ceil(1.4 x + 0.6)`` and the radial count
