@@ -883,3 +883,121 @@ def test_scalar_signal_matches_stored_baseline():
         # Another processor or numerical library changes the last digits of expm and of the split-step
         # eigendecomposition: up to 1e-13 relative between the machines this has run on.
         npt.assert_allclose(actual, expected, rtol=1e-11, atol=0)
+
+
+# ---- the default truncation follows the pore and the gradient --------------------------------------------------
+
+DT_LOBES, D_LOBES = 0.5e-3, 3e-9
+LOBES = np.repeat([1.0, 0.0, -1.0], [8, 14, 8])        # two lobes of 4 ms in 15 ms, the second negated
+
+
+def _lobes_along(direction, G):
+    d = np.asarray(direction, float)
+    return G * LOBES[:, None] * (d / np.linalg.norm(d))
+
+
+# the radius (um), G (T/m) rows of the fault report; the one-axis path at its own default is the exact signal
+FAULT_ROWS = [(10, 0.6), (15, 0.6), (20, 0.3), (20, 0.6)]
+
+
+def _fault_case(shape, direction, radius, G):
+    marks = [pytest.mark.slow] if (shape, radius, G) == ("sphere", 20, 0.6) else []   # 1690 states, minutes
+    return pytest.param(shape, direction, radius, G, marks=marks)
+
+
+@pytest.mark.parametrize(("shape", "direction", "radius", "G"),
+                         [_fault_case(shape, direction, radius, G) for shape, direction in
+                          (("sphere", (1, 1, 1)), ("cylinder", (1, 1, 0))) for radius, G in FAULT_ROWS])
+def test_turning_default_modes_hold_the_large_pore_to_1e_5(shape, direction, radius, G):
+    size = 2e-6 * radius
+    exact = matrix_restricted_signal(shape, G * LOBES, DT_LOBES, D_LOBES, size)
+    actual = matrix_restricted_signal(shape, _lobes_along(direction, G), DT_LOBES, D_LOBES, size)
+    assert actual == pytest.approx(exact, abs=1e-5)
+
+
+def test_the_old_fixed_default_was_wrong_for_the_large_sphere_at_a_strong_gradient():
+    """The same case at the old fixed truncation: the signal is three times too high (0.0177 for 0.0055)."""
+    size = 40e-6
+    exact = matrix_restricted_signal("sphere", 0.6 * LOBES, DT_LOBES, D_LOBES, size)
+    with pytest.warns(UserWarning, match="n_modes"):
+        old = matrix_restricted_signal("sphere", _lobes_along((1, 1, 1), 0.6), DT_LOBES, D_LOBES, size,
+                                       n_modes=mm.VECTOR_DEFAULT_MODES["sphere"])
+    assert exact == pytest.approx(0.005537, abs=1e-6)
+    assert old - exact > 1e-2
+
+
+class _Stop(Exception):
+    pass
+
+
+@pytest.fixture
+def modes_used(monkeypatch):
+    """Run a call up to the construction of its pore and return the ``n_modes`` it asked for."""
+    def run(shape, g, size, **kwargs):
+        def spy(shape_, size_, D_, *, n_modes=None):
+            raise _Stop(n_modes)
+        monkeypatch.setattr(mm, "MatrixPore", spy)
+        with pytest.raises(_Stop) as stop:
+            matrix_restricted_signal(shape, g, DT_LOBES, D_LOBES, size, **kwargs)
+        return stop.value.args[0]
+    return run
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cylinder"])
+def test_rule_branch_small_pore_keeps_the_old_floor_for_a_turning_waveform(modes_used, shape):
+    # x = 0.75: the rule asks for (4, 3), below both floors
+    assert modes_used(shape, _lobes_along((1, 1, 0), 0.6), 4e-6) == mm.VECTOR_DEFAULT_MODES[shape]
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cylinder"])
+def test_rule_branch_no_gradient_keeps_the_floor(modes_used, shape):
+    assert modes_used(shape, np.zeros((30, 3)), 80e-6) == mm.VECTOR_DEFAULT_MODES[shape]
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cylinder"])
+def test_rule_branch_large_pore_follows_the_dephasing_length(modes_used, shape):
+    # 20 um radius at 0.6 T/m: x = R (gamma G / D)^(1/3) = 7.54 -> (ceil(1.4 x + 0.6), ceil(1.3 x))
+    assert modes_used(shape, _lobes_along((1, 1, 0), 0.6), 40e-6) == (12, 10)
+
+
+def test_rule_branch_cylinder_ignores_the_axial_gradient(modes_used):
+    g = np.zeros((30, 3))
+    g[:, 2] = 0.6 * LOBES
+    assert modes_used("cylinder", g, 40e-6) == mm.VECTOR_DEFAULT_MODES["cylinder"]
+
+
+def test_rule_branch_one_axis_default_rises_above_the_old_count_for_a_huge_pore(modes_used):
+    # x = 37.7 at 100 um radius: (54, 49) exceeds (24, 18) in both; 55 * 49 = 2695 states is inside the limit
+    assert modes_used("sphere", 0.6 * LOBES, 200e-6) == (54, 49)
+    assert modes_used("sphere", 0.6 * LOBES, 20e-6) == DEFAULT_MODES["sphere"]
+
+
+def test_rule_branch_refuses_a_default_that_needs_too_many_states_by_name():
+    g = _lobes_along((1, 1, 1), 0.6)
+    with pytest.raises(ValueError, match=r"n_modes.*\(22, 20\).*n_modes=\(22, 20\)"):
+        matrix_restricted_signal("sphere", g, DT_LOBES, D_LOBES, 80e-6)
+    with pytest.raises(ValueError, match="n_modes"):
+        matrix_restricted_signal("sphere", 0.6 * LOBES, DT_LOBES, D_LOBES, 2e-3)
+
+
+def test_rule_branch_refuses_a_free_diffusivity_of_zero_with_a_gradient():
+    with pytest.raises(ValueError, match="n_modes.*D"):
+        matrix_restricted_signal("sphere", _lobes_along((1, 1, 1), 0.1), DT_LOBES, 0.0, 8e-6)
+
+
+@pytest.mark.parametrize("g", [_lobes_along((1, 1, 1), 0.6), 0.6 * LOBES])
+def test_rule_branch_given_modes_stay_as_given_and_warn_with_the_count_that_would_do(modes_used, g):
+    with pytest.warns(UserWarning, match=r"n_modes=\(6, 5\) is below the \(12, 10\).*give n_modes=\(12, 10\)"):
+        assert modes_used("sphere", g, 40e-6, n_modes=(6, 5)) == (6, 5)
+
+
+def test_rule_branch_given_modes_at_or_above_the_rule_do_not_warn(modes_used, recwarn):
+    assert modes_used("sphere", _lobes_along((1, 1, 1), 0.6), 40e-6, n_modes=(12, 10)) == (12, 10)
+    assert not [w for w in recwarn if "n_modes" in str(w.message)]
+
+
+def test_required_modes_is_the_documented_rule():
+    x = mm.dephasing_ratio(0.6, 3e-9, 40e-6)
+    assert x == pytest.approx(20e-6 * (GAMMA * 0.6 / 3e-9) ** (1 / 3))
+    assert mm.required_modes("sphere", 0.6, 3e-9, 40e-6) == (int(np.ceil(1.4 * x + 0.6)), int(np.ceil(1.3 * x)))
+    assert mm.dephasing_ratio(0.0, 3e-9, 40e-6) == 0.0

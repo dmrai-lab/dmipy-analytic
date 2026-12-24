@@ -157,6 +157,7 @@ def test_symmetries_in_psi(shape, modes):
     assert np.max(np.abs(dde.restricted_dde(shape, psi, second_block_sign=-1, **kw) - E)) > 1e-3
 
 
+@pytest.mark.filterwarnings("ignore:n_modes=:UserWarning")   # the deliberately small truncation is the refinement study's own
 def test_narrow_pulse_tm_zero_is_a_pgse_of_one_block_q_and_twice_the_separation():
     """``psi = 0``, ``tm = 0``, same polarity: the two inner pulses cancel, leaving a PGSE of the q-area of one block and
     the lobe separation ``2 Delta + delta``, up to the ``O(delta)`` separation of the inner lobes: the difference

@@ -75,6 +75,7 @@ from __future__ import annotations
 
 from collections import Counter
 from functools import lru_cache
+import warnings
 from math import gcd
 
 import numpy as np
@@ -553,8 +554,18 @@ def _strang(lam, D, beta, U, g, dt, flips):
 #: round pores
 DEFAULT_MODES = {"plane": 24, "cylinder": (24, 18), "sphere": (24, 18)}
 
-#: The (angular, radial) truncation for a turning waveform in the completed mode space.
+#: The smallest (angular, radial) truncation for a turning waveform in the completed mode space: the default for a
+#: weak gradient or a small pore. :func:`required_modes` raises it where the pore and the gradient ask for more.
 VECTOR_DEFAULT_MODES = {"cylinder": (12, 6), "sphere": (6, 5)}
+
+#: The rule of :func:`required_modes`: ``angular = ceil(_ANGULAR_SLOPE x + _ANGULAR_OFFSET)`` and
+#: ``radial = ceil(_RADIAL_SLOPE x)``, with ``x = R / l_G`` the pore radius over the dephasing length. Fitted to
+#: the converged signals of the two-lobe waveform of the docstring of :func:`required_modes`.
+_ANGULAR_SLOPE, _ANGULAR_OFFSET, _RADIAL_SLOPE = 1.4, 0.6, 1.3
+
+#: A default truncation that needs more states than this is refused (a dense matrix exponential per distinct
+#: gradient vector, memory growing with the square): the caller gives ``n_modes`` to take the cost knowingly.
+_MAX_DEFAULT_STATES = 3000
 
 
 class MatrixPore:
@@ -850,14 +861,83 @@ def _sphere_axes(pore, n_modes):
     return lam, np.stack([X, Y, Z])
 
 
-def _vector_modes(shape, n_modes):
+def dephasing_ratio(g_max, D, size_m):
+    """``x = R / l_G``: the pore radius ``R = size_m / 2`` over the dephasing length ``l_G = (D / (gamma g_max))^(1/3)``
+    (m), the distance over which diffusion during the time ``l_G^2 / D`` winds the phase by one radian at the
+    largest gradient ``g_max`` (T/m). Infinite for ``D = 0`` with a gradient, zero without one."""
+    if g_max == 0:
+        return 0.0
+    if D == 0:
+        return float("inf")
+    return 0.5 * float(size_m) * (GAMMA * float(g_max) / float(D)) ** (1.0 / 3.0)
+
+
+def _state_count(shape, modes, turning=True):
+    """The dimension of the mode space of ``modes = (angular, radial)``: the completed basis of a turning waveform, or
+    the plain one of a projected waveform."""
+    m_max, n_max = modes
+    if not turning:
+        return (m_max + 1) * n_max
+    return (m_max + 1) ** 2 * n_max if shape == "sphere" else (2 * m_max + 1) * n_max
+
+
+def required_modes(shape, g_max, D, size_m):
+    """The ``(angular, radial)`` truncation that keeps the signal of a sphere or a cylinder within about 1e-5 of its
+    converged value: the count follows the pore radius ``R`` over the dephasing length ``l_G = (D / (gamma g_max))^(1/3)``
+    of the largest gradient ``g_max`` (T/m), ``x = R / l_G`` (:func:`dephasing_ratio`; the phase wound across the pore
+    in the time ``l_G^2 / D`` is ``x`` radians, and the modes must resolve it)::
+
+        angular = ceil(1.4 x + 0.6),    radial = ceil(1.3 x)
+
+    (at least ``(4, 3)``, the smallest count the fit covers)
+
+    ``size_m`` is the diameter. The rule is the count needed, without the floor of the defaults
+    (:data:`VECTOR_DEFAULT_MODES` for a turning waveform, :data:`DEFAULT_MODES` for a projected one). It was fitted on a
+    sphere and a cylinder (``D = 3 um^2/ms``, two lobes of 4 ms in 15 ms, radius 2 to 40 um, ``g_max`` 0.05 to
+    0.6 T/m, ``x`` 0.3 to 15) against the one-axis signal at (32, 24) modes; the absolute error of the signal at the
+    count it gives is stated in the changelog."""
+    x = dephasing_ratio(g_max, D, size_m)
+    if not np.isfinite(x):
+        raise ValueError("n_modes: a free diffusivity D = 0 with a gradient has no converged truncation; give D > 0")
+    return max(4, int(np.ceil(_ANGULAR_SLOPE * x + _ANGULAR_OFFSET))), max(3, int(np.ceil(_RADIAL_SLOPE * x)))
+
+
+def _default_modes(shape, floor, g_max, D, size_m, turning=True):
+    """The default truncation: the rule of :func:`required_modes`, never below ``floor``; refused when too large."""
+    l_req, n_req = required_modes(shape, g_max, D, size_m)
+    modes = (max(floor[0], l_req), max(floor[1], n_req))
+    states = _state_count(shape, modes, turning)
+    if states > _MAX_DEFAULT_STATES:
+        x = dephasing_ratio(g_max, D, size_m)
+        raise ValueError(
+            f"n_modes: a {shape} of diameter {size_m:.3g} m at a gradient of {g_max:.3g} T/m and D = {D:.3g} m^2/s "
+            f"(radius over dephasing length {x:.1f}) needs n_modes = {modes}, "
+            f"{states} states, more than the {_MAX_DEFAULT_STATES} the default allows. "
+            f"Give n_modes={modes} to accept the cost, or lower the largest gradient or the pore size")
+    return modes
+
+
+def _warn_if_too_few(shape, modes, g_max, D, size_m, stacklevel=3):
+    """Warn by name when a given ``n_modes`` is below the rule, with the count that would do."""
+    if not np.isfinite(dephasing_ratio(g_max, D, size_m)):
+        return
+    need = required_modes(shape, g_max, D, size_m)
+    if modes[0] < need[0] or modes[1] < need[1]:
+        warnings.warn(f"n_modes={tuple(modes)} is below the {need} that keeps the {shape} signal within about 1e-5 at "
+                      f"this pore size, gradient and D (radius over dephasing length "
+                      f"{dephasing_ratio(g_max, D, size_m):.1f}); give n_modes={need}", UserWarning, stacklevel=stacklevel)
+
+
+def _vector_modes(shape, n_modes, g_max, D, size_m):  # called through _vector_signal
     if n_modes is None:
-        return VECTOR_DEFAULT_MODES[shape]
+        return _default_modes(shape, VECTOR_DEFAULT_MODES[shape], g_max, D, size_m)
     modes = _real_array("n_modes", n_modes)
     if (modes.shape != (2,) or not np.all(np.isfinite(modes)) or np.any(modes != np.floor(modes))
             or modes[0] < 0 or modes[1] < 1):
         raise ValueError("n_modes must be an integer pair (non-negative angular order, positive radial count)")
-    return int(modes[0]), int(modes[1])
+    modes = int(modes[0]), int(modes[1])
+    _warn_if_too_few(shape, modes, g_max, D, size_m, stacklevel=5)
+    return modes
 
 
 def _vector_signal(shape, g, dt, D, size_m, n_modes):
@@ -872,7 +952,8 @@ def _vector_signal(shape, g, dt, D, size_m, n_modes):
         if v.ndim != 0 or not np.isfinite(v) or v < 0 or (v == 0 and name != "D"):
             raise ValueError(f"{name} must be a finite {'non-negative' if name == 'D' else 'positive'} scalar")
     dt, D, size_m = float(dt), float(D), float(size_m)
-    modes = _vector_modes(shape, n_modes)
+    transverse = g if shape == "sphere" else g[:, :2]       # an axial gradient does not dephase the restricted modes
+    modes = _vector_modes(shape, n_modes, float(np.max(np.linalg.norm(transverse, axis=1))), D, size_m)
     if shape == "sphere":
         pore = MatrixPore(shape, size_m, D, n_modes=modes)
         lam, axes = _sphere_axes(pore, modes)
@@ -889,14 +970,23 @@ def _vector_signal(shape, g, dt, D, size_m, n_modes):
 def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
     """The restricted signal magnitude for a gradient waveform (T/m) at step ``dt`` (s) and diffusivity ``D`` (m^2/s).
 
-    A projected 1-D waveform uses the :class:`MatrixPore` path and :data:`DEFAULT_MODES`. A waveform shaped
+    A projected 1-D waveform uses the :class:`MatrixPore` path. A waveform shaped
     ``(n_steps, 3)`` is supported for a sphere or an infinite cylinder of diameter ``size_m`` (m). Give the cylinder
     waveform in the pore frame, with ``x, y`` transverse and ``z`` along the axis. The free axial factor requires
     zero net axial gradient area (up to rounding). Fold the sign of each lobe after refocusing into the waveform.
 
-    The vector path treats each sample as constant throughout its step. It uses :data:`VECTOR_DEFAULT_MODES` unless
-    ``n_modes=(angular, radial)`` is given. Increase both mode counts to measure the truncation change. For a sampled
-    continuous waveform, resample it at half ``dt`` to measure the waveform discretization change independently.
+    **Modes.** Without ``n_modes`` a sphere or cylinder takes the larger of the old fixed truncation
+    (:data:`DEFAULT_MODES` projected, :data:`VECTOR_DEFAULT_MODES` turning) and :func:`required_modes`, the count the
+    largest gradient asks for: with ``x = R / l_G``, the radius over the dephasing length
+    ``l_G = (D / (gamma g_max))^(1/3)``, the angular order is ``ceil(1.4 x + 0.6)`` and the radial count
+    ``ceil(1.3 x)``. Over the two-lobe waveform of the changelog (radius 2 to 40 um, ``g_max`` 0.05 to 0.6 T/m,
+    ``D = 3 um^2/ms``) that keeps the signal within 1e-5 of its converged value (the measured error is in the changelog).
+    A default that would need more than 3000 states is refused by name, with the ``n_modes`` that would do. A
+    ``n_modes`` you give is used as given; one below the rule's count is warned about, with the count that would do.
+
+    The vector path treats each sample as constant throughout its step. Increase both mode counts to measure the
+    truncation change. For a sampled continuous waveform, resample it at half ``dt`` to measure the waveform
+    discretization change independently.
     """
     try:
         g = np.asarray(g_axis)
@@ -904,6 +994,12 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
         raise ValueError("g_axis must be a gradient array") from exc
     if g.ndim != 1:
         return _vector_signal(shape, g, dt, D, size_m, n_modes)
+    if shape in ("cylinder", "sphere"):
+        g_max = float(np.max(np.abs(g), initial=0.0))
+        if n_modes is None:
+            n_modes = _default_modes(shape, DEFAULT_MODES[shape], g_max, float(D), float(size_m), turning=False)
+        elif not isinstance(n_modes, (int, np.integer)) and len(n_modes) == 2:
+            _warn_if_too_few(shape, tuple(int(x) for x in n_modes), g_max, float(D), float(size_m))
     return float(abs(MatrixPore(shape, size_m, D, n_modes=n_modes).signal(g_axis, dt)))
 
 
