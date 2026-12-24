@@ -7,7 +7,11 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 - **`matrix_restricted_signal` warns before a calculation estimated to take more than ten seconds.** The
   warning gives the state count, an approximate time, and the largest affordable truncation by state count
-  within the selected orders. Turning waveforms pay for each distinct nonzero gradient vector, with only
+  within the selected orders. The time scales from one dense complex matrix exponential of 128 states, timed on
+  the machine once per process (about 0.1 s, and only for a calculation of more than about a second); a fixed
+  coefficient had announced 22, 57 and 22 s for calls that took 1, 3 and 3 s on four threads. The time counts the
+  exponentials and matrix products; the first call at an `n_modes` also builds the mode matrices, which the process
+  keeps (a cylinder at (20, 18): 12 s on one thread). Turning waveforms pay for each distinct nonzero gradient vector, with only
   the transverse component counted in a cylinder. The default truncation still follows the pore and the
   gradient. High-order sphere roots are bracketed above the angular turning point, and high-order sphere
   and cylinder position matrices use wall-scaled radial overlaps. High-frequency slab overlaps use exact
