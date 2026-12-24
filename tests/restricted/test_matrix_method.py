@@ -1028,7 +1028,8 @@ def test_required_modes_is_the_documented_rule():
 
 
 @pytest.mark.parametrize("shape", ["sphere", "cylinder"])
-def test_documented_turning_waveform_is_quiet(shape, recwarn):
+def test_documented_turning_waveform_is_quiet(shape, recwarn, monkeypatch):
+    monkeypatch.setattr(mm, "_seconds_per_cube", lambda: 15e-9)       # one thread of a current machine; a slower one may be warned
     t = (np.arange(30) + 0.5) / 30
     g = _turning_waveform("three axes", t)
     assert 0 < matrix_restricted_signal(shape, g, 0.5e-3, 3e-9, 16e-6) < 1
