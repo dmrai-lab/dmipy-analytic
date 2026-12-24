@@ -5,6 +5,13 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **`matrix_restricted_signal` warns before a calculation estimated to take more than ten seconds.** The
+  warning gives the state count, an approximate time, and the largest affordable truncation by state count
+  within the selected orders. Turning waveforms pay for each distinct nonzero gradient vector, with only
+  the transverse component counted in a cylinder. The default truncation still follows the pore and the
+  gradient. High-order sphere roots are bracketed above the angular turning point, and high-order sphere
+  and cylinder position matrices use wall-scaled radial overlaps. High-frequency slab overlaps use exact
+  cosine integrals.
 - **`matrix_restricted_signal`: the default number of modes follows the pore and the gradient.** The fixed truncation of
   a turning waveform (sphere (6, 5), cylinder (12, 6)) was silently too small for a large pore at a strong gradient: a
   sphere of 20 um radius at 0.6 T/m, `D = 3 um^2/ms`, two lobes of 4 ms in 15 ms, gave 0.0178 for 0.00554 along
