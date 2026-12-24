@@ -1090,7 +1090,7 @@ def test_the_timed_exponential_is_one_cheap_measurement_per_process():
     first = mm._seconds_per_cube()
     cost = perf_counter() - start
     assert mm._seconds_per_cube() == first
-    assert 1e-11 < first < 1e-6 and cost < 0.5
+    assert 1e-11 < first < 1e-6 and cost < 5          # 0.1 s on an idle machine
 
 
 def test_small_explicit_count_warns_once_even_if_slow(monkeypatch, recwarn):
