@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from ...constants import GAMMA
-from ...restricted.matrix_method import MatrixPore
+from ...restricted.matrix_method import MatrixPore, _checked_modes, _physical_scalar, _real_array
 
 __all__ = ["strang_signal", "matrix_restricted_signal", "matrix_restricted_batch"]
 
@@ -58,16 +58,41 @@ def _pore_modes(shape, size_m, n_modes):
     return jnp.asarray(pore.lam), jnp.asarray(beta), jnp.asarray(U)
 
 
-def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
-    """The twin of :func:`dmipy_analytic.restricted.matrix_method.matrix_restricted_signal`: the Strang-split signal
-    of one projected schedule. ``shape``, ``size_m`` and ``n_modes`` are static; ``g_axis``, ``dt`` and ``D`` may be
-    traced."""
-    lam, beta, U = _pore_modes(shape, size_m, n_modes)
-    return strang_signal(jnp.asarray(g_axis), dt, D, lam, beta, U)
+def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
+    """Strang-split signal of a projected schedule, with measured mode selection for concrete inputs.
+
+    Supply a static ``n_modes`` pair when tracing a cylinder or sphere with JAX. Its convergence can be checked
+    before tracing with ``return_info=True`` on concrete inputs. Planes retain the fixed cosine truncation.
+    """
+    if shape == "plane" or any(isinstance(v, jax.core.Tracer) for v in (g_axis, dt, D)):
+        if shape != "plane" and (n_modes is None or return_info):
+            raise ValueError("n_modes must be explicit under JAX tracing; check convergence on concrete inputs")
+        result = strang_signal(jnp.asarray(g_axis), dt, D, *_pore_modes(shape, size_m, n_modes))
+        return (result, None) if return_info else result
+
+    g = _real_array("g_axis", g_axis)
+    if g.ndim != 1 or len(g) == 0 or not np.all(np.isfinite(g)):
+        raise ValueError("g_axis must be a finite non-empty projected waveform")
+    dt = _physical_scalar("dt", dt)
+    D = _physical_scalar("D", D, zero=True)
+    size_m = _physical_scalar("size_m", size_m)
+
+    def solve(pair):
+        return strang_signal(jnp.asarray(g), dt, D, *_pore_modes(shape, size_m, pair))
+
+    result, info = _checked_modes(shape, g[:, None], float(dt), float(D), size_m, n_modes, target_error, solve)
+    return (jnp.asarray(result), info) if return_info else jnp.asarray(result)
 
 
-def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None):
-    """The twin of :func:`dmipy_analytic.restricted.matrix_method.matrix_restricted_batch`: ``vmap`` of
-    :func:`matrix_restricted_signal` over the stack of schedules ``g_axes`` of shape ``(n_meas, n_t)``."""
-    lam, beta, U = _pore_modes(shape, size_m, n_modes)
-    return jax.vmap(lambda g: strang_signal(g, dt, D, lam, beta, U))(jnp.asarray(g_axes))
+def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
+    """Strang-split signals over projected schedules, with optional per-schedule mode information."""
+    if shape == "plane" or any(isinstance(v, jax.core.Tracer) for v in (g_axes, dt, D)):
+        def function(g):
+            return matrix_restricted_signal(shape, g, dt, D, size_m, n_modes=n_modes,
+                                            target_error=target_error, return_info=return_info)
+
+        return jax.vmap(function)(jnp.asarray(g_axes))
+    rows = [matrix_restricted_signal(shape, g, dt, D, size_m, n_modes=n_modes,
+                                     target_error=target_error, return_info=True) for g in g_axes]
+    signals = jnp.asarray([value for value, _ in rows])
+    return (signals, tuple(info for _, info in rows)) if return_info else signals

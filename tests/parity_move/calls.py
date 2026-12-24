@@ -183,16 +183,19 @@ def g06_matrix_method(api):
                  "zero": np.zeros(50), "one_step": np.array([0.2])}
     for shape, size, modes in PORES:
         key = f"{shape}/{size!r}/{modes!r}"
-        pore = api.MatrixPore(shape, size, 2e-9, n_modes=modes)
+        # Compare the fixed bases across implementations. Adaptive selection is
+        # tested separately against refined waveforms.
+        fixed = api.DEFAULT_MODES[shape] if modes is None else modes
+        pore = api.MatrixPore(shape, size, 2e-9, n_modes=fixed)
         small = modes is not None
         out[f"{key}/lam"] = pore.lam if small else _digest(pore.lam)
         out[f"{key}/B"] = pore.B if small else _digest(pore.B)
         for name, g in waveforms.items():
             out[f"{key}/signal/{name}"] = pore.signal(g, dt)
         out[f"{key}/restricted_signal"] = api.matrix_restricted_signal(shape, waveforms["pgse"], dt, 2e-9, size,
-                                                                         n_modes=modes)
+                                                                         n_modes=fixed)
         out[f"{key}/restricted_batch"] = api.matrix_restricted_batch(
-            shape, np.stack([waveforms["pgse"] * s for s in (0.25, 1.0, 1.5)]), dt, 1.7e-9, size, n_modes=modes)
+            shape, np.stack([waveforms["pgse"] * s for s in (0.25, 1.0, 1.5)]), dt, 1.7e-9, size, n_modes=fixed)
     out["refused/plane_pair"] = _refusal(api.MatrixPore, "plane", 1e-5, 2e-9, n_modes=(4, 4))
     out["refused/cylinder_int"] = _refusal(api.MatrixPore, "cylinder", 1e-5, 2e-9, n_modes=8)
     out["refused/shape"] = _refusal(api.MatrixPore, "cube", 1e-5, 2e-9, n_modes=8)

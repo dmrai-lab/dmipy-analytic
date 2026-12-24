@@ -8,7 +8,7 @@ Laplacian eigenbasis: expand ``m`` in the orthonormal eigenfunctions of the pore
 Over a step of duration ``tau`` at a constant gradient ``g`` along the measured axis the coefficients advance by
 ``c <- exp(-tau (D Lambda + i gamma g B)) c``, with ``Lambda`` the eigenvalues and ``B_{mn} = <u_m| ghat.r |u_n>`` the
 position-projection matrix; the signal is the echo's ``(0, 0)`` entry of the ordered propagator product. This is exact
-up to the number of eigenmodes kept, whose convergence is an argument rather than assumed; the Gaussian-phase models
+up to the number of eigenmodes kept, which are checked at a larger basis by :func:`matrix_restricted_signal`; the Gaussian-phase models
 (Van Gelderen for the cylinder, Murday-Cotts for the sphere) are its low-b limit, Callaghan's narrow-pulse expression
 its short-delta limit.
 
@@ -23,10 +23,9 @@ magnetisation (``refocus``): one propagation (:func:`_echo`) serves every pore.
 **Turning waveforms.** :func:`matrix_restricted_signal` also accepts one effective gradient vector per step in a
 sphere or a cylinder. The sphere uses all magnetic orders of the shared double diffusion encoding (DDE) basis,
 with the position matrix along the polar axis rotated to the other two Cartesian axes. The cylinder uses the cosine
-and sine modes across the pore, with a separate free-diffusion factor along its axis. Every vector step is solved by
-the matrix exponential for its constant gradient, including waveforms with more than 64 runs. The propagator is
-shared by all occurrences of the same gradient vector (its transverse part for a cylinder). Runs of different
-lengths use powers of the propagator for their common time interval. A pause uses diagonal mode decay.
+and sine modes across the pore, with a separate free-diffusion factor along its axis. Every vector step uses the matrix exponential for its constant gradient, including waveforms with more than 64
+runs. Dense propagation reuses equal gradient propagators, with powers for differing run lengths. Larger bases
+use sparse exponential actions on the mode coefficients. A pause uses diagonal mode decay.
 
 For example, take a radius of 8 µm, ``D = 3 µm²/ms``, and sample
 ``0.2 * (cos(2πu) sin(πu), sin(2πu) sin(πu), 0.8 cos(3πu))`` T/m at the midpoints of 30 equal steps over
@@ -40,7 +39,7 @@ Cylinder  (12, 6) to (14, 8), 3.92e-7         8.48e-4
 ========  ==================================  ============================
 
 Splitting each original constant step into two identical half-steps gives the same signal at the displayed
-precision. For this example the vector defaults retain 245 sphere or 150 cylinder modes. On an AMD Ryzen 7 PRO
+precision. The fixed pairs (6, 5) and (12, 6) retain 245 sphere or 150 cylinder modes for these timings. On an AMD Ryzen 7 PRO
 8700GE, the full call with cached radial quadrature takes about 1.3 s (sphere) or 0.32 s (cylinder) of CPU time with
 one BLAS thread. A 30-step waveform with two constant lobes and a pause takes about 0.10 s or 0.025 s,
 respectively, at the same truncation.
@@ -73,10 +72,11 @@ The forms need scipy (the ``special`` extra), imported inside them.
 from __future__ import annotations
 
 from collections import Counter
-from functools import lru_cache
+from functools import cached_property, lru_cache
 import warnings
-from math import gcd
+from math import ceil, gcd
 from time import perf_counter
+from typing import NamedTuple
 
 import numpy as np
 
@@ -95,7 +95,7 @@ ANGULAR_NODES = 2048
 _MAX_EXACT_RUNS = 64
 
 __all__ = ["MatrixPore", "AnnulusPore", "PeriodicPore", "polygon_fourier", "matrix_restricted_signal",
-           "matrix_restricted_batch", "cylinder_neumann_roots", "sphere_neumann_roots", "annulus_neumann_roots",
+           "matrix_restricted_batch", "ModeConvergence", "cylinder_neumann_roots", "sphere_neumann_roots", "annulus_neumann_roots",
            "short_time_diffusivity", "plane_surface_to_volume", "cylinder_surface_to_volume",
            "sphere_surface_to_volume", "DEFAULT_MODES", "VECTOR_DEFAULT_MODES", "ANNULUS_DEFAULT_MODES"]
 
@@ -418,6 +418,7 @@ def _sph_modes_unit(l_max, n_max, nr, nt):
     return np.asarray(lam), B
 
 
+@lru_cache(maxsize=16)
 def _wall_scaled_modes(order_max, n_radial, dims):
     """Evaluate the radial overlaps with the Bessel functions scaled to unit wall magnitude."""
     roots = sphere_neumann_roots if dims == 3 else cylinder_neumann_roots
@@ -443,7 +444,7 @@ def _wall_scaled_modes(order_max, n_radial, dims):
     return lam.ravel(), B
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=16)
 def _unit_modes(shape, n_modes, radial_nodes, angular_nodes):
     """``(lambda_unit, B_unit, beta_unit, U_unit)`` on the UNIT geometry (radius/thickness 1), cached per
     ``(shape, n_modes, radial_nodes, angular_nodes)`` -- computed once however many pore SIZES are evaluated,
@@ -588,10 +589,9 @@ def _strang(lam, D, beta, U, g, dt, flips):
 
 #: the series truncation when none is given: the cosine count for the plane, the (angular, radial) pair for the
 #: round pores
-DEFAULT_MODES = {"plane": 24, "cylinder": (24, 18), "sphere": (24, 18)}
+DEFAULT_MODES: dict[str, int | tuple[int, int]] = {"plane": 24, "cylinder": (24, 18), "sphere": (24, 18)}
 
-#: The smallest (angular, radial) truncation for a turning waveform in the completed mode space: the default for a
-#: weak gradient or a small pore. :func:`required_modes` raises it where the pore and the gradient ask for more.
+#: Historical fixed truncations of the completed bases, retained for reproducibility.
 VECTOR_DEFAULT_MODES = {"cylinder": (12, 6), "sphere": (6, 5)}
 
 #: The rule of :func:`required_modes`: ``angular = ceil(_ANGULAR_SLOPE x + _ANGULAR_OFFSET)`` and
@@ -599,9 +599,14 @@ VECTOR_DEFAULT_MODES = {"cylinder": (12, 6), "sphere": (6, 5)}
 #: the converged signals of the two-lobe waveform of the docstring of :func:`required_modes`.
 _ANGULAR_SLOPE, _ANGULAR_OFFSET, _RADIAL_SLOPE = 1.4, 0.6, 1.3
 
-#: A default truncation that needs more states than this is refused (a dense matrix exponential per distinct
-#: gradient vector, memory growing with the square): the caller gives ``n_modes`` to take the cost knowingly.
+#: Memory bound for dense projected propagation (dense operators grow with the square of the state count).
 _MAX_DEFAULT_STATES = 3000
+# Work ceilings apply to each solve, including the comparison solve. Sparse
+# work counts complex multiply-adds, dense work counts cubed states per exponential.
+_MAX_MODE_WORK = 8e9
+_MAX_SPARSE_WORK = 24e9
+_MAX_SPARSE_STATES = 16000
+_MAX_SPARSE_RADIAL_STATES = 240000
 _WARN_SECONDS = 10
 #: A calculation that takes under :data:`_WARN_SECONDS` even at this many seconds per cubed state of a dense complex
 #: matrix exponential (ten times slower than one thread of a current laptop) cannot warrant a warning, so the
@@ -616,23 +621,45 @@ class MatrixPore:
     ``shape`` is ``"plane"``, ``"cylinder"`` or ``"sphere"``; ``size_m`` the plate separation (plane) or the
     diameter (cylinder, sphere); ``n_modes`` the truncation of the series -- the count of cosine modes (an int)
     for the plane, whose eigenfunctions carry one index, and the ``(angular, radial)`` pair for the cylinder and
-    the sphere; :data:`DEFAULT_MODES` when not given. It is the only approximation besides the quadrature
-    resolution, refined to measure the reference's own uncertainty.
+    the sphere. With no pair, :meth:`signal` selects and checks modes for the waveform. The basis attributes
+    ``lam`` and ``B`` use :data:`DEFAULT_MODES` when inspected without a supplied truncation.
     """
 
     def __init__(self, shape, size_m, D, *, n_modes=None):
         self.shape, self.D, self.size = str(shape), float(D), float(size_m)
-        if n_modes is None:
-            n_modes = DEFAULT_MODES.get(self.shape)
-        key = int(n_modes) if isinstance(n_modes, (int, np.integer)) else tuple(int(x) for x in n_modes)
-        lam_unit, B_unit, beta_unit, U_unit = _unit_modes(self.shape, key, RADIAL_NODES, ANGULAR_NODES)
-        a = self.size if self.shape == "plane" else 0.5 * self.size
-        self.lam = lam_unit / a ** 2
-        self.B = a * B_unit
-        self._beta = a * beta_unit
-        self._U = U_unit
+        if self.shape not in DEFAULT_MODES:
+            raise ValueError(f"a closed form is known for a plane, a cylinder and a sphere, not {shape!r}")
+        self._adaptive = n_modes is None and self.shape != "plane"
+        key = DEFAULT_MODES[self.shape] if n_modes is None else n_modes
+        self._key = int(key) if isinstance(key, (int, np.integer)) else tuple(int(x) for x in key)
+        if self._adaptive:
+            need("scipy.special")
+        else:
+            _ = self._basis
 
-    def signal(self, g_axis, dt, *, refocus=()):
+    @cached_property
+    def _basis(self):
+        lam, B, beta, U = _unit_modes(self.shape, self._key, RADIAL_NODES, ANGULAR_NODES)
+        a = self.size if self.shape == "plane" else 0.5 * self.size
+        return lam / a ** 2, a * B, a * beta, U
+
+    @cached_property
+    def lam(self):
+        return self._basis[0]
+
+    @cached_property
+    def B(self):
+        return self._basis[1]
+
+    @cached_property
+    def _beta(self):
+        return self._basis[2]
+
+    @cached_property
+    def _U(self):
+        return self._basis[3]
+
+    def signal(self, g_axis, dt, *, refocus=(), target_error=1e-4, return_info=False):
         """``S`` for the per-step gradient amplitudes ``g_axis`` (T/m along the measured axis) at step ``dt``.
 
         Exact for a piecewise-constant waveform: one matrix exponential per run of constant amplitude, a
@@ -644,10 +671,22 @@ class MatrixPore:
         ``g_axis`` is the effective waveform (the sign of each lobe after a refocusing pulse folded in), or the
         waveform as played with ``refocus`` the step indices before which an ideal 180 conjugates the
         magnetisation; the two give complex-conjugate echoes after an odd number of 180s, the same magnitude.
+        For cylinders and spheres, ``return_info=True`` gives the measured truncation alongside the echo.
+        Fixed bases are propagated directly when mode information is omitted.
         """
         g = np.asarray(g_axis, np.float64)
-        return _echo(self.lam, self.D, self.B[None], g[:, None], dt, refocus=refocus,
-                     max_exact_runs=_MAX_EXACT_RUNS, eig=(self._beta, self._U))
+        adaptive = getattr(self, "_adaptive", False)
+        if adaptive or (return_info and self.shape in VECTOR_DEFAULT_MODES):
+            flips = sorted(_refocus_steps(refocus, len(g)))
+            sign = np.ones(len(g))
+            sign[[k for k in flips if k < len(g)]] = -1
+            modes = None if adaptive else self._key
+            value, info = _projected(self.shape, g, dt, self.D, self.size, modes, target_error,
+                                     refocus=flips, effective=g * np.cumprod(sign))
+            return (complex(value), info) if return_info else complex(value)
+        value = _echo(self.lam, self.D, self.B[None], g[:, None], dt, refocus=refocus,
+                      max_exact_runs=_MAX_EXACT_RUNS, eig=(self._beta, self._U))
+        return (value, None) if return_info else value
 
 
 #: the series truncation of the annulus when none is given, the (angular, radial) pair: its radial modes decay at
@@ -924,8 +963,7 @@ def _state_count(shape, modes, turning=True):
 
 
 def required_modes(shape, g_max, D, size_m):
-    """The ``(angular, radial)`` truncation that keeps the signal of a sphere or a cylinder within about 1e-5 of its
-    converged value: the count follows the pore radius ``R`` over the dephasing length ``l_G = (D / (gamma g_max))^(1/3)``
+    """The historical ``(angular, radial)`` estimate fitted to the two-lobe examples below. The count follows the pore radius ``R`` over the dephasing length ``l_G = (D / (gamma g_max))^(1/3)``
     of the largest gradient ``g_max`` (T/m), ``x = R / l_G`` (:func:`dephasing_ratio`; the phase wound across the pore
     in the time ``l_G^2 / D`` is ``x`` radians, and the modes must resolve it)::
 
@@ -933,43 +971,13 @@ def required_modes(shape, g_max, D, size_m):
 
     (at least ``(4, 3)``, the smallest count the fit covers)
 
-    ``size_m`` is the diameter. The rule is the count needed, without the floor of the defaults
-    (:data:`VECTOR_DEFAULT_MODES` for a turning waveform, :data:`DEFAULT_MODES` for a projected one). It was fitted on a
-    sphere and a cylinder (``D = 3 um^2/ms``, two lobes of 4 ms in 15 ms, radius 2 to 40 um, ``g_max`` 0.05 to
+    ``size_m`` is the diameter. The rule was fitted on a sphere and a cylinder (``D = 3 um^2/ms``, two lobes of 4 ms in 15 ms, radius 2 to 40 um, ``g_max`` 0.05 to
     0.6 T/m, ``x`` 0.3 to 15) against the one-axis signal at (32, 24) modes; the absolute error of the signal at the
     count it gives is stated in the changelog."""
     x = dephasing_ratio(g_max, D, size_m)
     if not np.isfinite(x):
         raise ValueError("n_modes: a free diffusivity D = 0 with a gradient has no converged truncation; give D > 0")
     return max(4, int(np.ceil(_ANGULAR_SLOPE * x + _ANGULAR_OFFSET))), max(3, int(np.ceil(_RADIAL_SLOPE * x)))
-
-
-def _default_modes(shape, floor, g_max, D, size_m, turning=True):
-    """The default truncation: the rule of :func:`required_modes`, never below ``floor``; refused when too large."""
-    l_req, n_req = required_modes(shape, g_max, D, size_m)
-    modes = (max(floor[0], l_req), max(floor[1], n_req))
-    states = _state_count(shape, modes, turning)
-    if states > _MAX_DEFAULT_STATES:
-        x = dephasing_ratio(g_max, D, size_m)
-        raise ValueError(
-            f"n_modes: a {shape} of diameter {size_m:.3g} m at a gradient of {g_max:.3g} T/m and D = {D:.3g} m^2/s "
-            f"(radius over dephasing length {x:.1f}) needs n_modes = {modes}, "
-            f"{states} states, more than the {_MAX_DEFAULT_STATES} the default allows. "
-            f"Give n_modes={modes} to accept the cost, or lower the largest gradient or the pore size")
-    return modes
-
-
-def _warn_if_too_few(shape, modes, g_max, D, size_m, stacklevel=3):
-    """Warn by name when a given ``n_modes`` is below the rule, with the count that would do."""
-    if not np.isfinite(dephasing_ratio(g_max, D, size_m)):
-        return False
-    need = required_modes(shape, g_max, D, size_m)
-    if modes[0] < need[0] or modes[1] < need[1]:
-        warnings.warn(f"n_modes={tuple(modes)} is below the {need} that keeps the {shape} signal within about 1e-5 at "
-                      f"this pore size, gradient and D (radius over dephasing length "
-                      f"{dephasing_ratio(g_max, D, size_m):.1f}); give n_modes={need}", UserWarning, stacklevel=stacklevel)
-        return True
-    return False
 
 
 def _runtime_work(g, turning):
@@ -1067,9 +1075,15 @@ def _warn_runtime(shape, modes, g, turning, required, stacklevel):
     warnings.warn(message, UserWarning, stacklevel=stacklevel)
 
 
-def _vector_modes(shape, n_modes, g_max, D, size_m):
-    if n_modes is None:
-        return _default_modes(shape, VECTOR_DEFAULT_MODES[shape], g_max, D, size_m)
+class ModeConvergence(NamedTuple):
+    """Selected basis, basis giving the largest observed change, and that absolute change in magnitude."""
+
+    n_modes: tuple[int, int]
+    comparison_modes: tuple[int, int]
+    truncation_error: float
+
+
+def _mode_pair(n_modes):
     modes = _real_array("n_modes", n_modes)
     if (modes.shape != (2,) or not np.all(np.isfinite(modes)) or np.any(modes != np.floor(modes))
             or modes[0] < 0 or modes[1] < 1):
@@ -1077,90 +1091,259 @@ def _vector_modes(shape, n_modes, g_max, D, size_m):
     return int(modes[0]), int(modes[1])
 
 
-def _vector_signal(shape, g, dt, D, size_m, n_modes):
-    if not isinstance(shape, str) or shape not in VECTOR_DEFAULT_MODES:
-        raise ValueError(f"shape must be 'sphere' or 'cylinder' for a three-axis waveform, got {shape!r}")
-    g = _real_array("g_axis", g)
-    if g.ndim != 2 or g.shape[1] != 3 or len(g) == 0 or not np.all(np.isfinite(g)):
-        raise ValueError("g_axis must be a non-empty, finite array of shape (n_steps, 3)")
+def _mode_seed(g, dt, D, radius):
+    q = GAMMA * dt * np.cumsum(g, axis=0)
+    peak = float(np.linalg.norm(q, axis=1).max(initial=0.0))
+    if not np.isfinite(peak):
+        raise ValueError("q must be finite")
+    if peak == 0:
+        return (0, 1), peak
+    # The equivalent time at peak q gives a diffusion length for the encoded phase.
+    # Diffusion damps wavenumbers above its inverse, but the instantaneous gradient
+    # can replenish them over the dephasing length. Cap this seed at the pulse bandwidth.
+    q = np.vstack([np.zeros(g.shape[1]), q / peak])
+    hold = dt / 3 * np.sum(q[:-1] ** 2 + q[:-1] * q[1:] + q[1:] ** 2)
+    diffusion = np.sqrt(D * hold)
+    gradient = float(np.max(np.linalg.norm(g, axis=1)))
+    band = radius * peak
+    if diffusion > 0:
+        band = min(band, max(radius / diffusion, radius * np.cbrt(GAMMA * gradient / D)))
+    return (max(2, ceil(0.8 * band)), max(2, 1 + ceil(band / np.pi))), peak
 
-    for name, value in (("dt", dt), ("D", D), ("size_m", size_m)):
-        v = _real_array(name, value)
-        if v.ndim != 0 or not np.isfinite(v) or v < 0 or (v == 0 and name != "D"):
-            raise ValueError(f"{name} must be a finite {'non-negative' if name == 'D' else 'positive'} scalar")
-    dt, D, size_m = float(dt), float(D), float(size_m)
-    transverse = g if shape == "sphere" else g[:, :2]       # an axial gradient does not dephase the restricted modes
-    axial = _free_axial_signal(g[:, 2], dt, D) if shape == "cylinder" else 1.0
-    g_max = float(np.max(np.linalg.norm(transverse, axis=1)))
-    modes = _vector_modes(shape, n_modes, g_max, D, size_m)
-    _warn_cost_or_truncation(shape, modes, transverse, g_max, D, size_m, n_modes is not None, turning=True)
+
+def _checked_modes(shape, g, dt, D, size, n_modes, target_error, solve, *, turning=False):
+    target = _real_array("target_error", target_error)
+    if target.ndim != 0 or not 0 < target <= 1:
+        raise ValueError("target_error must be a positive absolute error at most 1")
+    seed, peak = _mode_seed(g, dt, D, size / 2)
+    modes = seed if n_modes is None else _mode_pair(n_modes)
+
+    def evaluate(pair):
+        if not peak:
+            return 1.0
+        if not _affordable(shape, pair, g, dt, D, size, turning):
+            raise ValueError(f"n_modes: {shape} of diameter {size:.6g} m at peak q={peak:.6g} rad/m "
+                             f"needs pair {pair} for the solve or truncation check, exceeding the resource limit")
+        return solve(pair)
+
+    cache = {}
+
+    def at(pair):
+        if pair not in cache:
+            cache[pair] = evaluate(pair)
+        return cache[pair]
+
+    value = at(modes)
+    while True:
+        l, n = modes
+        if not peak:
+            return value, ModeConvergence(modes, modes, 0.0)
+        # Grow both axes by at least two to avoid an apparent plateau at one added order.
+        # An explicit pair below the seed is compared at least as far out as the seed.
+        minimum = max(seed[0], l) + 2, max(seed[1], n) + 2
+        larger = max(minimum[0], l + l // 4), max(minimum[1], n + n // 4)
+        if larger != minimum and not _affordable(shape, larger, g, dt, D, size, turning):
+            larger = minimum
+        reference = at(larger)
+        comparison = larger
+        error = float(abs(abs(value) - abs(reference)))
+        # Check an adjacent basis too before accepting. A jump across several
+        # orders can hide an intermediate change when truncation is non-monotonic.
+        threshold = target if n_modes is not None else target / 2
+        if error <= threshold:
+            adjacent = l + 1, n + 1
+            near_error = float(abs(abs(value) - abs(at(adjacent))))
+            if near_error > error or not np.isfinite(near_error):
+                error, comparison = near_error, adjacent
+        if not np.isfinite(error):
+            raise ValueError(f"n_modes={modes} and {comparison} produced a nonfinite truncation measurement")
+        if error <= threshold or n_modes is not None:
+            if error > target:
+                warnings.warn(f"n_modes={modes} changes the {shape} signal by {error:.6g} at {comparison}, "
+                              f"exceeding target_error={float(target):.6g}", UserWarning,
+                              stacklevel=3 if turning else 4)
+            return value, ModeConvergence(modes, comparison, error)
+        # Check which cutoff changed the signal. Keeping an already resolved
+        # cutoff avoids multiplying the size of the completed basis needlessly.
+        for pair in ((l, larger[1]), (larger[0], n), larger):
+            value = at(pair)
+            if abs(abs(value) - abs(reference)) <= threshold:
+                modes = pair
+                break
+
+
+def _sparse_work(shape, modes, g, dt, D, size):
+    l, n = modes
+    states = _state_count(shape, modes)
+    runs = [(np.linalg.norm(amp), ns) for amp, ns in _runs(g) if any(amp)]
+    # A bound on the generator bandwidth and a conservative count of sparse
+    # matrix-vector products for the exponential action, including scaling.
+    decay = D * ((l + np.pi * (n + 1)) / (size / 2)) ** 2
+    work = sum(25 + 4 * dt * ns * (decay + GAMMA * amp * size / 2) for amp, ns in runs)
+    return states * (1 + (6 if shape == "sphere" else 2) * n) * work
+
+
+def _dense_vector(shape, modes, g, dt, D, size):
+    # Dense exponentials reuse propagators and cope well with stiff, small pores.
+    states = _state_count(shape, modes)
+    exponentials, products, _ = _runtime_work(g, True)
+    l, n = modes
+    stiff = D * dt * ((l + np.pi * n) / (size / 2)) ** 2 > 2
+    return (states <= 320 and (exponentials <= _MAX_EXACT_RUNS or stiff)
+            and (exponentials + products / 20) * states ** 3 <= _MAX_MODE_WORK)
+
+
+def _affordable(shape, modes, g, dt, D, size, turning):
+    states = _state_count(shape, modes, turning)
+    if turning and not _dense_vector(shape, modes, g, dt, D, size):
+        return (states <= _MAX_SPARSE_STATES and states * modes[1] <= _MAX_SPARSE_RADIAL_STATES
+                and _state_count(shape, modes, False) <= _MAX_DEFAULT_STATES
+                and _sparse_work(shape, modes, g, dt, D, size) <= _MAX_SPARSE_WORK)
+    exps, products, steps = _runtime_work(g if turning else g[:, 0], turning)
+    return states <= _MAX_DEFAULT_STATES and (exps + products / 20) * states ** 3 + steps * states ** 2 <= _MAX_MODE_WORK
+
+
+@lru_cache(maxsize=8)
+def _sparse_axes(shape, modes):
+    """Unit Cartesian operators, using adjacent angular orders and radial overlap blocks."""
+    sparse = need("scipy.sparse")
+    angular, radial = modes
+    sphere = shape == "sphere"
+    lam, B = _wall_scaled_modes(angular, radial, 3 if sphere else 2)
+    l, n = np.indices((angular + 1, radial))
+    axes: list[list[tuple[np.ndarray, np.ndarray, np.ndarray]]]
+    if sphere:
+        widths = 2 * l + 1
+        starts = l ** 2 * radial + n * widths
+        N = (angular + 1) ** 2 * radial
+        axes = [[], [], []]
+        for k in range(angular):
+            m = np.arange(-k, k + 1)
+            i = starts[k, :, None, None] + m + k
+            j = starts[k + 1, None, :, None] + m + k + 1
+            block = B[k * radial:(k + 1) * radial, (k + 1) * radial:(k + 2) * radial, None] / (k + 1)
+            axes[2].append((i, j, block * np.sqrt((k + 1) ** 2 - m ** 2)))
+            for shift in (-1, 1):
+                x = -shift * block * np.sqrt((k + 1 + shift * m) * (k + 2 + shift * m)) / 2
+                axes[0].append((i, j + shift, x))
+                axes[1].append((i, j + shift, 1j * shift * x))
+    else:
+        # Use the equivalent complex Fourier basis, with radial orders inside each m.
+        m = np.arange(-angular, angular + 1)
+        widths = np.ones((len(m), radial), dtype=int)
+        lam = lam.reshape(-1, radial)[abs(m)].ravel()
+        N = len(lam)
+        B = B.reshape(angular + 1, radial, angular + 1, radial)
+        axes = [[], []]
+        for k in range(len(m) - 1):
+            i, j = k * radial + n[0, :, None], (k + 1) * radial + n[0, None, :]
+            x = B[abs(m[k]), :, abs(m[k + 1]), :] / (np.sqrt(2) if 0 in m[k:k + 2] else 1)
+            axes[0].append((i, j, x))
+            axes[1].append((i, j, 1j * x))
+
+    operators = []
+    for blocks in axes:
+        A = sparse.csr_matrix((N, N), dtype=complex)
+        if blocks:
+            i, j, v = [np.concatenate([a.ravel() for a in arrays])
+                       for arrays in zip(*(np.broadcast_arrays(*block) for block in blocks))]
+            A = sparse.csr_matrix((v, (i, j)), shape=(N, N))
+        operators.append(A + A.conj().T)
+    return np.repeat(lam, widths.ravel()), operators
+
+
+@lru_cache(maxsize=8)
+def _dense_axes(shape, modes, size):
+    pore = MatrixPore(shape, size, 1.0, n_modes=modes)
     if shape == "sphere":
-        pore = MatrixPore(shape, size_m, D, n_modes=modes)
-        lam, axes = _sphere_axes(pore, modes)
-        return float(abs(_echo(lam, D, axes, g, dt, reuse_steps=True)))
-
-    pore = MatrixPore(shape, size_m, D, n_modes=modes)
+        return _sphere_axes(pore, modes)
     lam, X, rotate_z = _cylinder_basis(pore, modes)
     R = rotate_z(np.pi / 2)
-    axes = np.stack([X, R @ X @ R.T])
-    return float(abs(_echo(lam, D, axes, g[:, :2], dt, reuse_steps=True) * axial))
+    return lam, np.stack([X, R @ X @ R.T])
 
 
-def _warn_cost_or_truncation(shape, modes, g, g_max, D, size_m, explicit, *, turning):
-    stacklevel = 5 if turning else 4
-    if explicit and _warn_if_too_few(shape, modes, g_max, D, size_m, stacklevel):
-        return
-    required = required_modes(shape, g_max, D, size_m) if np.isfinite(dephasing_ratio(g_max, D, size_m)) else None
-    _warn_runtime(shape, modes, g, turning, required, stacklevel)
+def _vector_echo(shape, modes, g, dt, D, size):
+    if _dense_vector(shape, modes, g, dt, D, size):
+        lam, axes = _dense_axes(shape, modes, size)
+        return _echo(lam, D, axes, g, dt, reuse_steps=True)
+    lam, axes = _sparse_axes(shape, modes)
+    decay = -D * lam / (size / 2) ** 2
+    diagonal = need("scipy.sparse").diags(decay, format="csr")
+    action = need("scipy.sparse.linalg").expm_multiply
+    state = np.zeros(len(lam), dtype=complex)
+    ground = 0 if shape == "sphere" else modes[0] * modes[1]
+    state[ground] = 1
+    for amp, ns in _runs(g):
+        tau = dt * ns
+        if any(amp):
+            generator = diagonal - (1j * GAMMA * size / 2) * sum(a * B for a, B in zip(amp, axes))
+            state = action(tau * generator, state, traceA=tau * decay.sum())
+        else:
+            state *= np.exp(tau * decay)
+    return state[ground]
 
 
-def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None):
-    """The restricted signal magnitude for a gradient waveform (T/m) at step ``dt`` (s) and diffusivity ``D`` (m^2/s).
+def _physical_scalar(name, value, *, zero=False):
+    v = _real_array(name, value)
+    if v.ndim != 0 or not np.isfinite(v) or v < 0 or (v == 0 and not zero):
+        raise ValueError(f"{name} must be a finite {'non-negative' if zero else 'positive'} scalar")
+    return float(v)
 
-    A projected 1-D waveform uses the :class:`MatrixPore` path. A waveform shaped
-    ``(n_steps, 3)`` is supported for a sphere or an infinite cylinder of diameter ``size_m`` (m). Give the cylinder
-    waveform in the pore frame, with ``x, y`` transverse and ``z`` along the axis. The free axial factor requires
-    zero net axial gradient area (up to rounding). Fold the sign of each lobe after refocusing into the waveform.
 
-    **Modes.** Without ``n_modes`` a sphere or cylinder takes the larger of the fixed minimum truncation
-    (:data:`DEFAULT_MODES` projected, :data:`VECTOR_DEFAULT_MODES` turning) and :func:`required_modes`, the count the
-    largest gradient asks for: with ``x = R / l_G``, the radius over the dephasing length
-    ``l_G = (D / (gamma g_max))^(1/3)``, the angular order is ``ceil(1.4 x + 0.6)`` and the radial count
-    ``ceil(1.3 x)``. Over the two-lobe waveform of the changelog (radius 2 to 40 um, ``g_max`` 0.05 to 0.6 T/m,
-    ``D = 3 um^2/ms``) that keeps the signal within 1e-5 of its converged value (the measured error is in the changelog).
-    A default that would need more than 3000 states is refused by name, with the ``n_modes`` that would do. A
-    ``n_modes`` you give is used as given; one below the rule's count is warned about, with the count that would do.
-    A calculation estimated to take more than ten seconds warns before it starts and suggests an affordable truncation;
-    the estimate scales from one matrix exponential timed on this machine.
+def _projected(shape, g, dt, D, size, n_modes, target_error, *, refocus=(), effective=None):
+    def solve(pair):
+        return MatrixPore(shape, size, D, n_modes=pair).signal(g, dt, refocus=refocus)
 
-    The vector path treats each sample as constant throughout its step. Increase both mode counts to measure the
-    truncation change. For a sampled continuous waveform, resample it at half ``dt`` to measure the waveform
-    discretization change independently.
+    schedule = g if effective is None else effective
+    return _checked_modes(shape, schedule[:, None], dt, D, size, n_modes, target_error, solve)
+
+
+def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
+    """Restricted signal magnitude for a piecewise-constant gradient (T/m), step ``dt`` (s) and diffusivity ``D`` (m²/s).
+
+    Use a projected 1-D waveform or, for a sphere or cylinder of diameter ``size_m`` (m), a waveform of shape
+    ``(n_steps, 3)``. Give cylinder gradients in the pore frame (balanced along the free z axis). Fold refocusing
+    signs into the waveform.
+
+    For cylinders and spheres, the default pair is refined until the change in magnitude at a larger basis is
+    within ``target_error`` (absolute), with headroom for the finite comparison basis. A supplied pair is used as given and warns if the measured change exceeds
+    the target. An unaffordable solve or comparison raises ValueError. Set ``return_info=True`` for
+    ``(signal, ModeConvergence)``. The measurement estimates basis truncation only. Resample a continuous waveform
+    to assess time discretisation separately. Planes retain their fixed cosine truncation and return ``None``
+    as mode information.
     """
-    try:
-        g = np.asarray(g_axis)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("g_axis must be a gradient array") from exc
-    if g.ndim != 1:
-        return _vector_signal(shape, g, dt, D, size_m, n_modes)
-    if shape in ("cylinder", "sphere"):
-        g_max = float(np.max(np.abs(g), initial=0.0))
-        explicit = n_modes is not None
-        if n_modes is None:
-            n_modes = _default_modes(shape, DEFAULT_MODES[shape], g_max, float(D), float(size_m), turning=False)
-        if not isinstance(n_modes, (int, np.integer)) and len(n_modes) == 2:
-            modes = tuple(int(x) for x in n_modes)
-            _warn_cost_or_truncation(shape, modes, g, g_max, float(D), float(size_m), explicit, turning=False)
+    g = _real_array("g_axis", g_axis)
+    vector = g.ndim == 2
+    if not isinstance(shape, str) or shape not in (VECTOR_DEFAULT_MODES if vector else DEFAULT_MODES):
+        raise ValueError(f"shape {shape!r} is unsupported for this waveform")
+    if (g.ndim != 1 and (not vector or g.shape[1] != 3)) or len(g) == 0 or not np.all(np.isfinite(g)):
+        raise ValueError("g_axis must be a finite non-empty projected or three-axis waveform")
+    dt = _physical_scalar("dt", dt)
+    D = _physical_scalar("D", D, zero=True)
+    size = _physical_scalar("size_m", size_m)
+    if vector:
+        transverse = g[:, :2] if shape == "cylinder" else g
+        axial = _free_axial_signal(g[:, 2], dt, D) if shape == "cylinder" else 1.0
+        value, info = _checked_modes(shape, transverse, dt, D, size, n_modes, target_error,
+                                     lambda pair: _vector_echo(shape, pair, transverse, dt, D, size) * axial,
+                                     turning=True)
+        if not np.any(transverse):
+            value = axial
     elif shape == "plane":
         modes = DEFAULT_MODES[shape] if n_modes is None else n_modes
         if isinstance(modes, (int, np.integer)):
             _warn_runtime(shape, int(modes), g, False, None, stacklevel=3)
-    return float(abs(MatrixPore(shape, size_m, D, n_modes=n_modes).signal(g_axis, dt)))
+        value, info = MatrixPore(shape, size, D, n_modes=modes).signal(g, dt), None
+    else:
+        value, info = _projected(shape, g, dt, D, size, n_modes, target_error)
+    signal = float(abs(value))
+    return (signal, info) if return_info else signal
 
 
-def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None):
-    """``matrix_restricted_signal`` over a stack of projected 1-D schedules ``g_axes`` (n_meas, n_t) sharing
-    one ``dt``, ``D`` and ``size_m`` -- one :class:`MatrixPore` (one unit-mode cache hit, one eigendecomposition
-    scaled once) evaluated per measurement rather than rebuilt per call."""
-    pore = MatrixPore(shape, size_m, D, n_modes=n_modes)
-    return np.array([float(abs(pore.signal(g, dt))) for g in g_axes])
+def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
+    """Evaluate the schedules separately, reusing cached mode matrices. With ``return_info``, also return their
+    mode information in measurement order."""
+    rows = [matrix_restricted_signal(shape, g, dt, D, size_m, n_modes=n_modes, target_error=target_error,
+                                     return_info=True) for g in g_axes]
+    signals = np.array([value for value, _ in rows])
+    return (signals, tuple(info for _, info in rows)) if return_info else signals

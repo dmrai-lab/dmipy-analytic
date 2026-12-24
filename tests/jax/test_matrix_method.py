@@ -81,3 +81,25 @@ def test_the_signal_is_differentiable_in_the_diffusivity():
                         - jmm.matrix_restricted_signal("plane", jnp.asarray(g), dt, D - step, 4e-6, n_modes=8))
                        / (2 * step))
     assert slope == pytest.approx(finite, rel=1e-5)
+
+
+def test_concrete_defaults_report_the_measured_strang_truncation():
+    g = jnp.asarray(np.repeat([0.3, 0.0, -0.3], [4, 8, 4]))
+    args = (0.5e-3, 2e-9, 20e-6)
+    result, info = jmm.matrix_restricted_signal("cylinder", g, *args, return_info=True)
+    larger = jmm.strang_signal(g, args[0], args[1], *jmm._pore_modes("cylinder", args[2], info.comparison_modes))
+    assert info.truncation_error == float(abs(result - larger))
+    assert info.truncation_error <= 1e-4
+    batch, measured = jmm.matrix_restricted_batch("cylinder", jnp.stack([g, g / 2]), *args, return_info=True)
+    assert float(batch[0]) == float(result)
+    assert measured[0] == info
+
+
+def test_traced_waveform_requires_a_static_pair():
+    import jax
+
+    g = jnp.ones(8)
+    with pytest.raises(ValueError, match="n_modes.*explicit"):
+        jax.jit(lambda wave: jmm.matrix_restricted_signal("sphere", wave, 1e-4, D, 20e-6))(g)
+    assert jax.jit(lambda wave: jmm.matrix_restricted_signal("sphere", wave, 1e-4, D, 20e-6,
+                                                             n_modes=(4, 3)))(g) > 0

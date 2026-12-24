@@ -17,16 +17,9 @@ so the dephasing ``F(t) = gamma int_0^t g`` of the two blocks has disjoint suppo
 ``exp(-<B(psi), D>)`` (:func:`dmipy_analytic.gaussian.tensor_btensor`). A Gaussian compartment therefore does not depend on
 ``tm``.
 
-**Restricted pores** (:func:`restricted_dde`). The cylinder (gradients in its cross-section) and the sphere. The signal is
-the ground-mode entry of the ordered product of the propagators of the waveform, evaluated by the primitive
-:func:`dmipy_analytic.restricted.matrix_method._echo` (the one propagator of the package) with a second position matrix
-for the second gradient direction: ``B_psi = R(psi) B R(psi)^T``, ``R`` the rotation of the pore's mode space, built
-from the position matrix and eigenvalues of :class:`~dmipy_analytic.restricted.matrix_method.MatrixPore`. The cylinder's
-modes ``J_m(a r) cos(m theta)`` are completed by ``J_m(a r) sin(m theta)`` (``m >= 1``), turned by ``m psi``; the ball's
-``(l, n)`` modes by their ``2 l + 1`` azimuthal partners, the position operator along ``z`` scaled by
-``sqrt(((l+1)^2 - m^2))/(l+1)`` in the sector ``m`` and turned by the Wigner matrices ``exp(-i psi J_y)``. The completed
-bases are larger than the plain ones (the ball's has ``n sum_l (2 l + 1)`` modes): :data:`DDE_MODES` are smaller than the
-single-axis defaults, and ``n_modes`` is the caller's argument to refine.
+**Restricted pores** (:func:`restricted_dde`). The cylinder (gradients in its cross-section) and the sphere use the
+completed Cartesian mode basis and truncation check of
+:func:`dmipy_analytic.restricted.matrix_method.matrix_restricted_signal`.
 
 **Limits (all tested).**
 
@@ -60,14 +53,12 @@ import numpy as np
 
 from .constants import GAMMA
 from .gaussian import tensor_btensor
-from .restricted.matrix_method import MatrixPore, _cylinder_basis, _echo, _sphere_basis
+from .restricted.matrix_method import matrix_restricted_signal
 
 __all__ = ["block_waveform", "dde_waveform", "dde_b_value", "dde_btensor", "gaussian_dde", "restricted_dde",
            "DDE_MODES"]
 
-#: the series truncation of :func:`restricted_dde` when none is given: the cylinder's ``(angular, radial)`` and the
-#: sphere's ``(angular, radial)`` orders (smaller than the single-axis defaults: the completed basis is several times
-#: larger, see the module text)
+#: Historical fixed truncations, retained for reproducibility.
 DDE_MODES = {"cylinder": (12, 6), "sphere": (7, 4)}
 
 
@@ -198,30 +189,25 @@ def gaussian_dde(psi, g, delta, Delta, diffusion_tensor, n1, plane_normal):
 
 
 # ------------------------------------------------------------------------------------------------------ restricted
-def _modes(shape, n_modes):
-    if shape not in DDE_MODES:
+def restricted_dde(shape, psi, g, delta, Delta, tm, D, size_m, dt, *, n_modes=None, second_block_sign=1,
+                   target_error=1e-4, return_info=False):
+    """Magnitude of the restricted DDE signal for angles ``psi`` (rad), diameter ``size_m`` (m), diffusivity ``D``
+    (m²/s) and the two blocks of :func:`dde_waveform`. The branch for a cylinder places both gradients in its
+    cross-section. Mode selection and ``target_error`` follow :func:`matrix_restricted_signal`. With
+    ``return_info=True``, also return the mode information in angle order.
+    """
+    if not isinstance(shape, str) or shape not in DDE_MODES:
         raise ValueError(f"a restricted DDE is held for a 'cylinder' (gradients across it) or a 'sphere', not {shape!r}")
-    key = DDE_MODES[shape] if n_modes is None else tuple(int(x) for x in n_modes)
-    if len(key) != 2:
-        raise ValueError(f"n_modes is the pair (angular, radial) for a {shape}, not {n_modes!r}")
-    return key
-
-
-def restricted_dde(shape, psi, g, delta, Delta, tm, D, size_m, dt, *, n_modes=None, second_block_sign=1):
-    """The magnitude ``|E(psi)|`` of the DDE signal of a restricted pore (``shape`` ``"cylinder"``, the gradients across
-    it, or ``"sphere"``) for the angles ``psi`` (rad), the diameter ``size_m`` (m), the diffusivity ``D`` (m^2/s) and the
-    two blocks of :func:`dde_waveform` (``g`` T/m, ``delta``, ``Delta``, ``tm`` s, ``dt`` the step, s): the ordered
-    product of the pore's propagators, one matrix exponential per run of constant gradient (the primitive of
-    :mod:`dmipy_analytic.restricted.matrix_method`), exact up to ``n_modes`` (:data:`DDE_MODES` when not given).
-    Returns an array shaped as ``psi``."""
-    key = _modes(str(shape), n_modes)
     p = _psi(psi)
     a1, a2 = dde_waveform(g, delta, Delta, tm, dt, second_block_sign=second_block_sign)
-    pore = MatrixPore(shape, size_m, D, n_modes=key)
-    lam, B, rot = (_cylinder_basis if shape == "cylinder" else _sphere_basis)(pore, key)
-    out = np.empty(len(p))
-    for k, ang in enumerate(p):
-        R = rot(ang)
-        stack = np.stack([B, R @ B @ R.T])                      # the position matrices along n1 and along n2(psi)
-        out[k] = abs(_echo(lam, float(D), stack, np.stack([a1, a2], axis=1), float(dt)))
-    return out.reshape(np.shape(psi)) if np.ndim(psi) else out[:1].reshape(())
+    zero = np.zeros_like(a1)
+    out, info = [], []
+    for angle in p:
+        parallel, across = a1 + a2 * np.cos(angle), a2 * np.sin(angle)
+        axes = (parallel, across, zero) if shape == "cylinder" else (across, zero, parallel)
+        value, measured = matrix_restricted_signal(shape, np.column_stack(axes), dt, D, size_m,
+                                                   n_modes=n_modes, target_error=target_error, return_info=True)
+        out.append(value)
+        info.append(measured)
+    signals = np.asarray(out).reshape(np.shape(psi))
+    return (signals, tuple(info)) if return_info else signals
