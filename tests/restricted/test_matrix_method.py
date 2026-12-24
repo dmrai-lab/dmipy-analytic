@@ -931,6 +931,23 @@ def test_the_old_fixed_default_was_wrong_for_the_large_sphere_at_a_strong_gradie
     assert old - exact > 1e-2
 
 
+@pytest.mark.filterwarnings("ignore:The .* signal with .* states may take:UserWarning")     # the cost notice
+@pytest.mark.slow    # 9 and 15 s for the one-axis route, 22 and 19 s for the turning route, on one thread
+@pytest.mark.parametrize(("shape", "direction", "size", "tolerance"),
+                         [("sphere", (1, 1, 1), 34e-6, 2e-6), ("cylinder", (1, 1, 0), 70e-6, 2e-7)])
+def test_one_direction_at_an_angle_equals_the_one_axis_value_of_a_large_pore(shape, direction, size, tolerance):
+    """A gradient of one direction takes the route of turning gradients; its signal is the one-axis signal of the same
+    strength (any direction in a sphere, any direction across a cylinder).
+
+    Timings: two lobes of 4 ms (8 steps of ``DT_LOBES = 0.5 ms``, the second negated) 7 ms apart, 30 steps in 15 ms,
+    ``G = 0.6 T/m``, ``D = 3 um^2/ms``. The sphere of 34 um diameter gives 0.0069938 along one axis and 0.0069945 at an
+    angle (1089 states, 7.3e-7 apart); the cylinder of 70 um diameter 0.0059921 and 0.0059922 (738 states, 7.7e-8 apart).
+    The tolerance is about 3 times the difference of the two routes, which truncate and exponentiate differently."""
+    one_axis = matrix_restricted_signal(shape, 0.6 * LOBES, DT_LOBES, D_LOBES, size)
+    angled = matrix_restricted_signal(shape, _lobes_along(direction, 0.6), DT_LOBES, D_LOBES, size)
+    assert angled == pytest.approx(one_axis, abs=tolerance)
+
+
 class _Stop(Exception):
     pass
 
