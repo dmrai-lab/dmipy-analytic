@@ -5,6 +5,30 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **`matrix_restricted_signal` warns before a calculation estimated to take more than ten seconds.** The
+  warning gives the state count, an approximate time, and the largest affordable truncation by state count
+  within the selected orders. Turning waveforms pay for each distinct nonzero gradient vector, with only
+  the transverse component counted in a cylinder. The default truncation still follows the pore and the
+  gradient. High-order sphere roots are bracketed above the angular turning point, and high-order sphere
+  and cylinder position matrices use wall-scaled radial overlaps. High-frequency slab overlaps use exact
+  cosine integrals.
+- **`matrix_restricted_signal`: the default number of modes follows the pore and the gradient.** The fixed truncation of
+  a turning waveform (sphere (6, 5), cylinder (12, 6)) was silently too small for a large pore at a strong gradient: a
+  sphere of 20 um radius at 0.6 T/m, `D = 3 um^2/ms`, two lobes of 4 ms in 15 ms, gave 0.0178 for 0.00554 along
+  one axis (a turning waveform of the same size: 0.00099 for 0.00035), and at 40 um 0.148 for 0.0023. Without `n_modes`
+  a sphere or cylinder now takes the larger of the old count and `required_modes`: with `x = R / l_G`, the radius over
+  the dephasing length `l_G = (D / (gamma g_max))^(1/3)` of the largest gradient, the angular order is
+  `ceil(1.4 x + 0.6)` and the radial count `ceil(1.3 x)` (`dephasing_ratio` gives `x`). Over radius 2, 5, 10, 20 and
+  40 um, `g_max` 0.05, 0.2 and 0.6 T/m, both shapes, a gradient along one line and one that turns in five steps, the
+  absolute error against the converged signal is at most 9e-6 (line) and 3.6e-6 (turning) where the default is
+  computed; it was up to 2.5e-2 (cylinder) and 1.5e-1 (sphere) before. The default of a projected one-axis waveform is
+  the larger of (24, 18) and the rule too (the same table: (24, 18) was within 1e-6 everywhere in it, so nothing there
+  changes). A default that would need more than 3000 states (a sphere of 40 um radius at 0.2 or 0.6 T/m: (16, 14),
+  (22, 20)) is refused by name with the `n_modes` that would do; an `n_modes` you give is used as given, and one below
+  the rule is warned about with the count that would do. Every case at the old counts (radius up to 10 um at 0.6 T/m, and
+  smaller gradients) keeps its value bit for bit and its run time; no committed number moves. Cost: sphere turning at 20
+  um and 0.6 T/m, (12, 10), 1690 states, takes about 270 s instead of 1 s (one dense matrix exponential per distinct
+  gradient vector); the cylinder at 40 um and 0.6 T/m, (22, 20), 31 s instead of 0.2 s.
 - `matrix_restricted_signal` accepts gradients that turn in a sphere or cylinder. A cylinder combines restricted
   diffusion across its cross-section with free diffusion along its axis.
 - **New `dmipy_analytic.dde`: the DDE signal against the angle `psi` between the two blocks.** `gaussian_dde` and

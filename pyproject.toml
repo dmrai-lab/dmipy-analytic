@@ -25,7 +25,7 @@ classifiers = [
 special = ["scipy>=1.11"]
 # the JAX forms (dmipy_analytic.jax): the same forms for jit, grad and vmap, each held to its numpy definition
 jax = ["jax>=0.6.2"]
-test = ["pytest>=8", "scipy>=1.11"]
+test = ["pytest>=8", "scipy>=1.11", "mpmath>=1.3"]
 
 [project.urls]
 Homepage = "https://dmipy.org"
