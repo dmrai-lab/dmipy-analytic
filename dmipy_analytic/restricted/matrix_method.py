@@ -123,16 +123,13 @@ def sphere_neumann_roots(l, n_roots):
     wanted = n_roots - 1 if l == 0 else n_roots               # the constant mode of l = 0 is the first of the n_roots
     if wanted == 0:
         return np.zeros(1)
-    # The radial Rayleigh quotient bounds the first nonconstant eigenvalue below by l(l+1).
-    # At small x the derivative can underflow to zero and create a spurious bracket.
-    lo = max(1e-6, np.sqrt(l * (l + 1.0)))
-    hi = lo + 4 * (n_roots + 2) + 20 + 6 * (l + 1) ** (1 / 3)
-    xs = lo + 0.5 * np.arange(int(np.ceil(2 * (hi - lo))) + 1)
-    derivative = special.spherical_jn(l, xs, derivative=True)
-    changes = np.flatnonzero((derivative[:-1] != 0) & ((derivative[1:] == 0) |
-                             (np.signbit(derivative[:-1]) != np.signbit(derivative[1:]))))
+    xs = np.linspace(1e-6, 4 * (n_roots + l + 2) + 20, 40000)
+    # The radial Rayleigh quotient bounds the first nonconstant eigenvalue below by l(l+1). Below it the derivative
+    # can underflow to zero and look like a root.
+    xs = xs[xs >= np.sqrt(l * (l + 1.0))]
+    sign = np.sign(special.spherical_jn(l, xs, derivative=True))
     roots = [brentq(lambda x: special.spherical_jn(l, x, derivative=True), xs[i], xs[i + 1])
-             for i in changes[:wanted]]
+             for i in np.flatnonzero(np.diff(sign))[:wanted]]
     if len(roots) != wanted:
         raise ValueError(f"n_modes: could not find {n_roots} sphere roots at angular order {l}")
     roots = np.asarray(roots)

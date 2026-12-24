@@ -318,8 +318,12 @@ def test_short_time_limit_trends_toward_mitra_surface_to_volume(monkeypatch):
     for shape, (d, s_over_v) in shapes.items():
         mp = MatrixPore(shape, 2 * A, D0, n_modes=_modes(shape, (32, 24)))
         rho = [drop_ratio(mp, t, d, s_over_v) / f for t in times]
-        # the drop approaches the oracle's from above, so the ratio shrinks with t (it would not for a wrong power of t)
-        assert rho[0] > rho[1] > rho[2] > 1.0 - 1e-3, f"{shape}: the normalised drops {rho} are not approaching 1"
+        if shape == "plane":
+            # a flat wall has no curvature term: the ratio is 1 at every time (1.00062 to 1.00072 at 256 modes or more)
+            assert max(abs(r - 1.0) for r in rho) < 1e-3, f"{shape}: the normalised drops {rho} are not 1"
+        else:
+            # the drop approaches the oracle's from above, so the ratio shrinks with t (it would not for a wrong power of t)
+            assert rho[0] > rho[1] > rho[2] > 1.0 - 1e-3, f"{shape}: the normalised drops {rho} are not approaching 1"
         # Richardson: rho(s) = a + k s with s = sqrt(t); the last two times are a factor sqrt 2 apart in s
         a = (rho[2] - rho[1] / np.sqrt(2.0)) / (1.0 - 1.0 / np.sqrt(2.0))
         assert abs(a - 1.0) < 0.01, (
