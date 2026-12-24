@@ -993,7 +993,7 @@ def test_rule_branch_given_modes_stay_as_given_and_warn_with_the_count_that_woul
 
 
 def test_rule_branch_given_modes_at_or_above_the_rule_do_not_warn(modes_used, recwarn, monkeypatch):
-    monkeypatch.setattr(mm, "_EXPM_SECONDS_PER_CUBE", 1e-10)
+    monkeypatch.setitem(mm._EXPM_SECONDS_PER_CUBE, "sphere", 1e-10)
     assert modes_used("sphere", _lobes_along((1, 1, 1), 0.6), 40e-6, n_modes=(12, 10)) == (12, 10)
     assert not [w for w in recwarn if "n_modes" in str(w.message)]
 
@@ -1016,7 +1016,7 @@ def test_documented_turning_waveform_is_quiet(shape, recwarn):
 def test_cost_counts_distinct_nonzero_transverse_vectors(monkeypatch, recwarn):
     # Two transverse exponentials even though there are 100 samples and two different axial amplitudes.
     g = np.repeat([[0.1, 0.2, 0.1], [0.1, 0.2, -0.1], [-0.2, 0.1, 0], [0, 0, 0]], 25, axis=0)
-    monkeypatch.setattr(mm, "_EXPM_SECONDS_PER_CUBE", 40e-9)
+    monkeypatch.setitem(mm._EXPM_SECONDS_PER_CUBE, "cylinder", 40e-9)
     monkeypatch.setattr(linalg, "expm", lambda A: np.eye(len(A)))
     assert matrix_restricted_signal("cylinder", g, 0.5e-3, 3e-9, 16e-6, n_modes=(20, 10)) > 0
     assert not recwarn
@@ -1024,7 +1024,7 @@ def test_cost_counts_distinct_nonzero_transverse_vectors(monkeypatch, recwarn):
 
 def test_cost_warning_precedes_first_exponential_and_gives_largest_quick_count(monkeypatch, recwarn):
     g = _lobes_along((1, 1, 1), 0.6)
-    monkeypatch.setattr(mm, "_EXPM_SECONDS_PER_CUBE", 25e-9)
+    monkeypatch.setitem(mm._EXPM_SECONDS_PER_CUBE, "sphere", 25e-9)
     calls = []
 
     def expm(A):
@@ -1042,7 +1042,7 @@ def test_cost_warning_precedes_first_exponential_and_gives_largest_quick_count(m
 
 
 def test_small_explicit_count_warns_once_even_if_slow(monkeypatch, recwarn):
-    monkeypatch.setattr(mm, "_EXPM_SECONDS_PER_CUBE", 1.0)
+    monkeypatch.setitem(mm._EXPM_SECONDS_PER_CUBE, "sphere", 1.0)
     monkeypatch.setattr(linalg, "expm", lambda A: np.eye(len(A)))
     g = _lobes_along((1, 1, 1), 0.6)
     matrix_restricted_signal("sphere", g, DT_LOBES, D_LOBES, 40e-6, n_modes=(6, 5))

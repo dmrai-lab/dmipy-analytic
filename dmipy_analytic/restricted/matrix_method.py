@@ -53,9 +53,8 @@ perimeter, and a position matrix per axis of the curve's plane built from the Fo
 The eigenvalue roots and the dimensionless position matrix are quadratured once per ``(shape, n_modes)`` on the UNIT
 geometry (radius or thickness 1) and cached; a pore of size ``a`` reads ``lambda = lambda_unit / a**2`` and
 ``B = a * B_unit`` (a scalar times a cached matrix, not a requadrature), so a sweep over pore size pays one
-eigendecomposition. The eigenfunction norms and ``B`` come from direct quadrature rather than closed-form Lommel
-integrals, so the only approximations are the number of modes and the quadrature resolution, both arguments (module
-constants, since both shapes and sizes share one resolution).
+eigendecomposition. The eigenfunction norms and ``B`` use direct quadrature at ordinary truncations and closed-form
+integrals at high orders. The numerical approximations are the mode truncation and the quadrature resolution.
 
 The public short-time oracle of restricted diffusion is :func:`short_time_diffusivity` -- Mitra, Sen, Schwartz &
 Le Doussal's universal leading term ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V) sqrt(D0 t)``, with ``d`` the pore's
@@ -606,9 +605,9 @@ _ANGULAR_SLOPE, _ANGULAR_OFFSET, _RADIAL_SLOPE = 1.4, 0.6, 1.3
 #: gradient vector, memory growing with the square): the caller gives ``n_modes`` to take the cost knowingly.
 _MAX_DEFAULT_STATES = 3000
 _WARN_SECONDS = 10
-# Dense complex exponentials in the timing study used 245, 150, 800, 900 and 1690 states with
-# 30, 30, 2, 2 and 2 distinct vectors. Use one coefficient across BLAS thread settings.
-_EXPM_SECONDS_PER_CUBE = 22e-9
+# Cube-scaled costs fitted to the turning examples with 150 to 1690 states and 1 or 4 BLAS threads.
+# The plane uses the sphere's coefficient for a dense complex exponential.
+_EXPM_SECONDS_PER_CUBE = {"plane": 22e-9, "sphere": 22e-9, "cylinder": 27e-9}
 
 
 class MatrixPore:
@@ -1015,9 +1014,10 @@ def _warn_runtime(shape, modes, g, turning, required, stacklevel):
     if not (exponentials or products or steps):
         return
     states = modes + 1 if shape == "plane" else _state_count(shape, modes, turning)
+
     def seconds(n):
         # A dense product costs roughly one twentieth of the small Padé exponential.
-        return _EXPM_SECONDS_PER_CUBE * ((exponentials + products / 20) * n ** 3 + steps / 20 * n ** 2)
+        return _EXPM_SECONDS_PER_CUBE[shape] * ((exponentials + products / 20) * n ** 3 + steps / 20 * n ** 2)
 
     estimate = seconds(states)
     if estimate <= _WARN_SECONDS:
