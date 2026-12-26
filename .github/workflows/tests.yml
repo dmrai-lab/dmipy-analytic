@@ -10,7 +10,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45  # measured maximum 27.2 min on one process with the slow tests; to be set from the first rounds on four workers
+    timeout-minutes: 20  # measured 2.4 to 4.5 min on four workers without the slow tests (first round, December 2026)
     env:
       OMP_NUM_THREADS: "1"          # one BLAS thread per xdist worker: four workers, four processors
       OPENBLAS_NUM_THREADS: "1"
@@ -44,7 +44,7 @@ jobs:
     # the JAX twins against their numpy definitions, with the jax extra installed, and the harmonic basis against
     # DIPY's (an oracle installed here, never a dependency)
     runs-on: ubuntu-latest
-    timeout-minutes: 45  # measured maximum 27.5 min on one process; to be set from the first rounds on four workers
+    timeout-minutes: 30  # measured 8.8 min on four workers with the slow tests (first round, December 2026)
     env:
       OMP_NUM_THREADS: "1"          # one BLAS thread per xdist worker: four workers, four processors
       OPENBLAS_NUM_THREADS: "1"
