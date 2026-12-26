@@ -4,6 +4,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **`EPGState.diffuse` and `EPGState.move`, and `steady_state`.** Free Gaussian diffusion (`exp(-D q^2 m2)`) and
+  whole-ensemble motion at a speed `v` (`exp(-i q v m1)`, sign in the docstring) over an interval, both from one
+  reading of the interval (`q`, `dt`, `tau`: a gradient of length `tau` at its start winds the transverse states from
+  `k` to `k + 1`; a ramp contributes `k^2 + k + 1/3` and `k + 1/2`). SI units. `steady_state` solves the periodic
+  steady state of pulse-then-interval from the linear map over one TR (no repetition until it settles), picks the
+  number of orders from the decay when not given, states it and the truncation on the result, and raises when the
+  truncation exceeds `tol`. Held against free molecules walked one by one (rest, a jolt along and against the
+  gradient, real and imaginary part per period) and against the hand-checked table of Tendler et al. 2020. The
+  closed solution of Freed et al. 2001 is not implemented and is not used as a reference.
+
 - **The matrix method measures mode truncation for cylinder and sphere waveforms.** The default angular and radial
   orders follow the waveform’s peak q and diffusion length and are checked at a larger basis.
   `target_error` controls the absolute tolerance and `return_info=True` reports both pairs and the measured
