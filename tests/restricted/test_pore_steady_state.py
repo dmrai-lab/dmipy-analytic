@@ -140,7 +140,7 @@ def test_a_pore_without_diffusion_is_the_states_without_diffusion_at_any_size(sh
 
 def test_a_wide_pore_approaches_free_water_as_its_size_grows():
     """Planes of 50 and 100 um (D 0.2 um2/ms, 28 ms): the surface-to-volume ratio halves, and so does the distance to
-    ``epg.steady_state``, which is 11 % at 100 um and 5.5 % at 50 um short of free water at the given tolerance."""
+    ``epg.steady_state``, which is 11.3 % at 100 um and 22.7 % at 50 um short of free water at the given tolerance."""
     free = _epg(D, 30.0)
     gap = {}
     for size, modes in ((50e-6, 70), (100e-6, 120)):
