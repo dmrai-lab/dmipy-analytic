@@ -46,15 +46,20 @@ smallest whole number of equal steps of at most ``dt``). The tests state the err
 closed forms the package holds (free water, the closed cylinder by the matrix method) and the long-time diffusivity
 of a square array of cylinders (Perrins WT, McKenzie DR, McPhedran RC (1979), Proc. R. Soc. Lond. A 369:207-225).
 
+**The long-time diffusivity without the time.** :func:`homogenised_diffusivity` gets the same number as
+:meth:`BlochTorrey2D.long_time_diffusivity` from one elliptic problem per direction on the same matrices (homogenisation),
+and states an error from a sequence of meshes.
+
 The solver needs scipy (the ``special`` extra), imported inside it.
 """
 import math
+from typing import NamedTuple
 
 import numpy as np
 
 from .constants import GAMMA
 
-__all__ = ["BlochTorrey2D"]
+__all__ = ["BlochTorrey2D", "HomogenisedDiffusivity", "NotConvergedError", "homogenised_diffusivity"]
 
 _GAMMA_TR = 2.0 - math.sqrt(2.0)                                  # the TR-BDF2 splitting point (L-stable)
 _DIRECT_LIMIT = 150_000                                          # nodes up to which "auto" factorises
@@ -421,3 +426,137 @@ class BlochTorrey2D:
         for t in (t1, t2):
             s.append(self.signal_instantaneous([0.0, t], [q * d, -q * d], t, dt).real)
         return math.log(s[0] / s[1]) / (q * q * (t2 - t1))
+
+
+class NotConvergedError(RuntimeError):
+    """:func:`homogenised_diffusivity` did not reach the wanted error within the levels allowed."""
+
+
+class HomogenisedDiffusivity(NamedTuple):
+    """The result of :func:`homogenised_diffusivity`.
+
+    ``tensor``: the 2x2 ``D_eff / D`` per unit of water, on the finest mesh. ``error``: the estimated error of its
+    largest entry (see the function). ``levels``: the ``refine`` of every mesh used (1, 2, 4, ...). ``nodes``: the nodes
+    of each. ``tensors``: the tensor on each level. ``changes``: the largest entry-wise change from each level to the
+    next (one fewer than the levels)."""
+    tensor: np.ndarray
+    error: float
+    levels: tuple
+    nodes: tuple
+    tensors: tuple
+    changes: tuple
+
+
+def _flux_load(model, k):
+    """``g_k = S_k 1``, the load of the cell problem in direction ``k``: the weak form of
+    ``div(grad chi_k + e_k) = 0`` with ``n . (grad chi_k + e_k) = 0`` on the walls is ``K chi_k = S_k 1``, since
+    ``(S_k 1)_i = -int d_k phi_i``. The wall condition is carried by this load (the integral of ``e_k . grad phi_i`` over
+    the water, wall nodes included) and nowhere else."""
+    from scipy import sparse
+    S = model._dSx if k == 0 else model._dSy
+    return sparse.csr_matrix((S, model._indices, model._indptr), shape=(model.n_nodes,) * 2) @ np.ones(model.n_nodes)
+
+
+def _solve_cell_problems(model):
+    """The two periodic correctors ``chi_x, chi_y`` of ``model`` (``region='outside'``) by its own stiffness matrix
+    ``K`` and its solver choice. ``K`` is singular (constants): node 0 is pinned, which leaves every gradient and the
+    loads (their sum is zero) unchanged."""
+    from scipy import sparse
+    from scipy.sparse.linalg import LinearOperator, cg, spilu, splu
+    n = model.n_nodes
+    K = sparse.csr_matrix((model._dK, model._indices, model._indptr), shape=(n, n))[1:, 1:].tocsc()
+    loads = [_flux_load(model, 0), _flux_load(model, 1)]
+    if model.solver == "direct":
+        solve = splu(K, permc_spec="MMD_AT_PLUS_A").solve
+    else:
+        ilu = spilu(K, drop_tol=model.drop_tol, fill_factor=model.fill_factor, permc_spec="MMD_AT_PLUS_A")
+        pre = LinearOperator(K.shape, matvec=ilu.solve, dtype=float)
+
+        def solve(b):
+            x, info = cg(K, b, rtol=model.tol, atol=0.0, M=pre, maxiter=5000)
+            if info != 0:
+                raise RuntimeError(f"conjugate gradients did not reach the tolerance {model.tol!r} ({info})")
+            return x
+    chis = []
+    for g in loads:
+        chi = np.zeros(n)
+        chi[1:] = solve(g[1:])
+        chis.append(chi)
+    return loads, chis
+
+
+def _tensor(model):
+    """``D_eff / D`` of one mesh: ``delta_ij + mean over the water of d_j chi_i``, and the mean is over the water,
+    ``model.area`` (the area of the meshed outside water), not over the cell."""
+    loads, chis = _solve_cell_problems(model)
+    T = np.eye(2)
+    for i in range(2):
+        for j in range(2):
+            T[i, j] -= float(loads[j] @ chis[i]) / model.area
+    return T
+
+
+def homogenised_diffusivity(cell_size, centers, radii, *, tile, tolerance=1e-3, max_levels=4, gap_tiles=2.0, grade=0.35,
+                            solver="auto", tol=1e-11):
+    """The long-time diffusivity tensor of the water outside a periodic cell of circles, from one elliptic problem per
+    direction (homogenisation), with an error estimated from a sequence of meshes.
+
+    For each direction ``i`` the periodic ``chi_i`` solves ``div(grad chi_i + e_i) = 0`` in the water with
+    ``n . (grad chi_i + e_i) = 0`` on the walls, and ``D_eff_ij / D = mean over the water of (e_i + grad chi_i) . e_j``.
+    It is the limit that :meth:`BlochTorrey2D.long_time_diffusivity` reads from the decay between two long times, with no
+    time and no ``q``; it uses the stiffness and convection matrices that class assembles (``BlochTorrey2D`` with
+    ``region="outside"``) and its solver choice, so the walls are those of its mesh.
+
+    **Per unit of WATER, not of area.** The result is ``D_eff / D`` of the water outside the circles (the inverse
+    tortuosity: ``1`` for a cell with no circle, below ``1`` otherwise). The conductivity of the cell as a whole, per
+    unit of area, is this times the water fraction ``1 - sum(pi r^2) / L^2``.
+
+    The tensor is computed on meshes of ``refine = 1, 2, 4, ...`` (every tile halved each time, as
+    :class:`BlochTorrey2D` does) until the change from the last halving is small enough. The method is second order in
+    the tile, so the change ``d`` from the last halving stands for an error of about ``d / 3`` in the finest tensor: the
+    returned ``error`` is ``max |T_finest - T_previous| / 3``. It is an estimate from a sequence of meshes, not a bound.
+
+    Parameters
+    ----------
+    cell_size, centers, radii, tile, gap_tiles, grade, solver, tol
+        As :class:`BlochTorrey2D` (SI units; ``tile`` is the largest tile edge at ``refine = 1``). ``D`` is not needed:
+        the result is relative to it.
+    tolerance : float
+        The wanted ``error``, absolute, on the entries of ``D_eff / D``.
+    max_levels : int
+        The most meshes used (at least 2: one halving is needed to state an error); the finest has ``refine =
+        2 ** (max_levels - 1)``. Mind the cost: each level has about four times the nodes of the one before.
+
+    Returns
+    -------
+    HomogenisedDiffusivity
+        ``tensor`` (2x2, symmetric), ``error``, ``levels``, ``nodes``, ``tensors`` and ``changes``.
+
+    Raises
+    ------
+    NotConvergedError
+        If ``error`` is still above ``tolerance`` after ``max_levels`` levels; the message names the levels, the error
+        reached and the tolerance.
+    """
+    if not tolerance > 0:
+        raise ValueError(f"tolerance is positive, not {tolerance!r}")
+    if int(max_levels) != max_levels or max_levels < 2:
+        raise ValueError(f"max_levels is a whole number of at least 2 (one halving states an error), not {max_levels!r}")
+    levels, nodes, tensors, changes = [], [], [], []
+    error = math.inf
+    for level in range(int(max_levels)):
+        refine = 2.0 ** level
+        model = BlochTorrey2D(cell_size, centers, radii, 1.0, region="outside", tile=tile, gap_tiles=gap_tiles,
+                              grade=grade, refine=refine, solver=solver, tol=tol)
+        T = _tensor(model)
+        levels.append(refine)
+        nodes.append(model.n_nodes)
+        tensors.append(T)
+        if level:
+            changes.append(float(np.max(np.abs(T - tensors[-2]))))
+            error = changes[-1] / 3.0
+            if error <= tolerance:
+                return HomogenisedDiffusivity(T, error, tuple(levels), tuple(nodes), tuple(tensors), tuple(changes))
+    raise NotConvergedError(f"the diffusivity tensor did not reach the error {tolerance:g} within {max_levels} levels "
+                            f"(refine {levels}): the error estimated from the last halving is {error:g}; "
+                            f"use a smaller tile, a larger tolerance or more levels")
