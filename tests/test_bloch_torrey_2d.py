@@ -249,3 +249,128 @@ def test_a_wrong_wall_condition_is_caught_by_the_cylinder_comparison(monkeypatch
     monkeypatch.setattr(bt2, "_convection", lambda C: 2.0 * C)
     bad = _cylinder_error(2, 2)
     assert abs(bad) > 0.02 and abs(bad) > 10 * abs(good)
+
+
+# ----- the long-time diffusivity as one elliptic problem per direction (homogenisation) ------------------------------
+_UNEQUAL = ([[0.27e-6, 0.30e-6], [0.72e-6, 0.66e-6]], [0.18e-6, 0.24e-6])          # two unequal circles in a cell of 1 um
+
+
+def _homogenised_square_array(R_over_a, tile_over_a, tolerance):
+    a = 1e-6
+    return bt2.homogenised_diffusivity(a, [[a / 2, a / 2]], [R_over_a * a], tile=tile_over_a * a, tolerance=tolerance,
+                                       max_levels=5)
+
+
+@pytest.mark.parametrize("R_over_a, tile, tolerance, tol_rel", [
+    (0.2523, 0.2, 1e-3, 2e-3),                 # f = 0.2, loose
+    (1.0 / 2.03, 0.1, 5e-4, 6e-3),             # gap = 0.03 R, f = 0.762: loose, the estimate from a sequence of meshes
+])
+def test_homogenised_diffusivity_of_a_square_array_against_the_multipole_series(R_over_a, tile, tolerance, tol_rel):
+    f = math.pi * R_over_a ** 2
+    ref = rayleigh_square_conductivity(R_over_a, 48) / (1.0 - f)            # per unit of WATER
+    r = _homogenised_square_array(R_over_a, tile, tolerance)
+    assert r.error <= tolerance and len(r.levels) >= 2 and r.levels[-1] == 2.0 ** (len(r.levels) - 1)
+    assert np.allclose(r.tensor, np.diag([r.tensor[0, 0]] * 2), atol=1e-4)  # a square array is isotropic
+    assert abs(r.tensor[0, 0] / ref - 1.0) < tol_rel
+    assert abs(r.tensor[0, 0] - ref) <= r.error                             # the miss lies within the stated error
+
+
+@pytest.mark.parametrize("changes, error", [
+    ([0.03], 0.03),                            # one halving: how fast it falls is unknown
+    ([0.04, 0.01], 0.01 / 3),                  # second order
+    ([0.08, 0.01], 0.01 / 3),                  # a lucky fall by 8 is not believed
+    ([0.02, 0.01], 0.01),                      # first order, as in a gap the mesh does not resolve yet
+    ([0.015, 0.01], 0.02),
+    ([0.01, 0.01], math.inf),                  # no fall, no statement
+])
+def test_the_stated_error_follows_the_fall_of_the_changes(changes, error):
+    assert bt2._halving_error(changes) == pytest.approx(error)
+
+
+def test_homogenised_diffusivity_agrees_with_the_decay_between_two_long_times_on_unequal_circles():
+    centers, radii = _UNEQUAL
+    a = 1e-6
+    r = bt2.homogenised_diffusivity(a, centers, radii, tile=0.2 * a, tolerance=2e-3, max_levels=4)
+    m = BlochTorrey2D(a, centers, radii, D, tile=0.2 * a, gap_tiles=2, refine=r.levels[-1])    # the same finest mesh
+    assert m.n_nodes == r.nodes[-1]
+    tau = a * a / D
+    d_walk = {}
+    for name, d in (("x", (1.0, 0.0)), ("y", (0.0, 1.0)), ("xy", (1.0, 1.0))):
+        d_walk[name] = m.long_time_diffusivity(60 * tau, 120 * tau, 0.05 / a, tau, d) / D
+    T = r.tensor
+    assert d_walk["x"] == pytest.approx(T[0, 0], rel=5e-3)
+    assert d_walk["y"] == pytest.approx(T[1, 1], rel=5e-3)
+    assert d_walk["xy"] == pytest.approx(0.5 * (T[0, 0] + T[1, 1]) + T[0, 1], rel=5e-3)   # d.T.d with d = (1, 1)/sqrt 2
+    assert abs(T[0, 1]) > 1e-3                                             # the cell is not isotropic: the test has teeth
+    assert 0.0 < T[0, 0] < 1.0 and 0.0 < T[1, 1] < 1.0
+
+
+def test_a_cell_with_no_circle_gives_the_identity():
+    r = bt2.homogenised_diffusivity(1e-6, np.zeros((0, 2)), [], tile=0.5e-6)
+    assert np.array_equal(r.tensor, np.eye(2)) and r.error == 0.0 and r.levels == (1.0, 2.0)
+
+
+def test_the_tensor_is_symmetric_and_follows_the_geometry_when_x_and_y_are_swapped():
+    centers, radii = _UNEQUAL
+    a = 1e-6
+    r = bt2.homogenised_diffusivity(a, centers, radii, tile=0.2 * a, tolerance=2e-3, max_levels=4)
+    sw = bt2.homogenised_diffusivity(a, np.asarray(centers)[:, ::-1], radii, tile=0.2 * a, tolerance=2e-3, max_levels=4)
+    for t in r.tensors:
+        assert t[0, 1] == pytest.approx(t[1, 0], abs=1e-10)
+    assert abs(r.tensor[0, 0] - r.tensor[1, 1]) > 1e-3                    # anisotropic, so the swap is a real test
+    assert sw.tensor[0, 0] == pytest.approx(r.tensor[1, 1], abs=3e-3)
+    assert sw.tensor[1, 1] == pytest.approx(r.tensor[0, 0], abs=3e-3)
+    assert sw.tensor[0, 1] == pytest.approx(r.tensor[0, 1], abs=3e-3)
+
+
+def test_homogenised_diffusivity_refuses_by_name_when_the_error_is_not_reached():
+    centers, radii = _UNEQUAL
+    with pytest.raises(bt2.NotConvergedError, match=r"did not reach the error 1e-09 within 2 levels"):
+        bt2.homogenised_diffusivity(1e-6, centers, radii, tile=0.2e-6, tolerance=1e-9, max_levels=2)
+    with pytest.raises(ValueError, match="max_levels"):
+        bt2.homogenised_diffusivity(1e-6, centers, radii, tile=0.2e-6, max_levels=1)
+    with pytest.raises(ValueError, match="tolerance"):
+        bt2.homogenised_diffusivity(1e-6, centers, radii, tile=0.2e-6, tolerance=0.0)
+
+
+def test_homogenised_diffusivity_is_per_unit_of_water_and_its_cg_route_agrees_with_the_direct_one():
+    centers, radii = _UNEQUAL
+    a = 1e-6
+    kw = dict(tile=0.3 * a, tolerance=5e-3, max_levels=4)
+    direct = bt2.homogenised_diffusivity(a, centers, radii, solver="direct", **kw)
+    cg = bt2.homogenised_diffusivity(a, centers, radii, solver="cg", **kw)
+    assert np.allclose(direct.tensor, cg.tensor, atol=1e-7)
+    water = 1.0 - math.pi * sum(r * r for r in radii) / a ** 2
+    assert 0.0 < water < 1.0 and direct.tensor[0, 0] > 1.0 - water          # not the per-area conductivity (about T*water)
+
+
+# ----- the plants: the wall flux condition left out; the mean over the area instead of the water --------------------
+def test_homogenised_diffusivity_catches_the_wall_flux_condition_left_out(monkeypatch):
+    good = _homogenised_square_array(1.0 / 2.03, 0.1, 5e-4).tensor[0, 0]
+    ref = rayleigh_square_conductivity(1.0 / 2.03, 48) / (1.0 - math.pi / 2.03 ** 2)
+    assert abs(good / ref - 1.0) < 6e-3
+    real = bt2._flux_load
+
+    def without_the_wall(model, k):
+        g = real(model, k)
+        g[np.concatenate(model.mesh.wall_nodes)] = 0.0                     # no flux condition: the load of the wall is gone
+        return g
+    monkeypatch.setattr(bt2, "_flux_load", without_the_wall)
+    bad = _homogenised_square_array(1.0 / 2.03, 0.1, 5e-4).tensor[0, 0]
+    assert abs(bad / ref - 1.0) > 0.5
+
+
+def test_homogenised_diffusivity_catches_the_mean_taken_over_the_area_instead_of_the_water(monkeypatch):
+    class Cell:                                                             # the same model, its area read as the cell's
+        def __init__(self, model):
+            self._m = model
+            self.area = model.L ** 2
+
+        def __getattr__(self, name):
+            return getattr(self._m, name)
+    real = bt2._tensor
+    monkeypatch.setattr(bt2, "_tensor", lambda model: real(Cell(model)))
+    f = math.pi / 2.03 ** 2
+    ref = rayleigh_square_conductivity(1.0 / 2.03, 48) / (1.0 - f)
+    bad = _homogenised_square_array(1.0 / 2.03, 0.1, 5e-4)
+    assert abs(bad.tensor[0, 0] / ref - 1.0) > 0.2                          # off by the water fraction, about 0.24
