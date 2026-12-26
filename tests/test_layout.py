@@ -1,12 +1,13 @@
 """``dmipy_analytic.jax`` mirrors the numpy modules: every module of forms has its twin module at the same path (the
-constants and the private helpers have none, nor has the finite-volume reference, a float64 oracle built on dense
-eigendecompositions)."""
+constants and the private helpers have none, nor have the finite-volume reference, a float64 oracle built on dense
+eigendecompositions, and the 2-D finite-element solver with its mesh)."""
 from pathlib import Path
 
 import dmipy_analytic
 
 ROOT = Path(dmipy_analytic.__file__).parent
-WITHOUT_TWIN = {"__init__.py", "constants.py", "_extras.py", "permeable_shell.py"}
+WITHOUT_TWIN = {"__init__.py", "constants.py", "_extras.py", "permeable_shell.py", "bloch_torrey_2d.py",
+                "cell_mesh.py"}
 
 
 def _modules(root):
