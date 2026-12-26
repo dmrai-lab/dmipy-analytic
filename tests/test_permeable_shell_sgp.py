@@ -18,8 +18,8 @@ separately. These are numerical asymptotic error estimates, not rigorous bounds.
 The finite-volume code is called through its public signal API with a PGSE
 waveform and a refocusing pulse. Four decreasing deltas have exactly the same
 q and onset separation Delta. No package eigenvector/private attribute is read.
-The full 36-row table can be regenerated with pytest -s -m slow; the default
-invocation also runs the marked study (use -m 'not slow' for the fast subset).
+The full 36-row table can be regenerated with pytest -s -m slow (one case per geometry and kappa, six rows each);
+the default invocation also runs the marked study (use -m 'not slow' for the fast subset).
 The full study reports all q,Delta,kappa,geometry combinations and delta orders.
 The full grid uses four times shorter pulses than the fast grid; q is chosen
 from the SGP curve alone to target E=(0.9,0.5,0.05) for each parameter set.
@@ -240,22 +240,23 @@ def test_finite_kappa_narrow_pulse_fast(geometry, kappa):
 
 
 @pytest.mark.slow
-def test_full_requested_grid():
+@pytest.mark.parametrize("geometry", GEOMETRIES)
+@pytest.mark.parametrize("kappa", KAPPAS)
+def test_full_requested_grid(geometry, kappa):
+    """The full study of one geometry and one kappa: both Delta, the three target echoes of each (six of the 36 rows)."""
     started = monotonic()
     print("geometry kappa Delta_s q_rad/m SGP FV_extrap FV-SGP err_SGP err_FV delta_order grid_order", flush=True)
     rows = []
-    for geometry in GEOMETRIES:
-        for kappa in KAPPAS:
-            for Delta in (.02, .05):
-                sp = spectral(geometry, kappa, D_IN, D_OUT, 10, 12)
-                # Pick angular q from SGP alone, before accessing FV at this point.
-                qs = q_values(sp, Delta)
-                for q in qs:
-                    row = compare(geometry, kappa, q, Delta, base_cells=6, deltas=DELTAS / 4)
-                    report(row)
-                    rows.append(row)
+    for Delta in (.02, .05):
+        sp = spectral(geometry, kappa, D_IN, D_OUT, 10, 12)
+        # Pick angular q from SGP alone, before accessing FV at this point.
+        qs = q_values(sp, Delta)
+        for q in qs:
+            row = compare(geometry, kappa, q, Delta, base_cells=6, deltas=DELTAS / 4)
+            report(row)
+            rows.append(row)
     # Print every requested row before asserting, preserving diagnostics on failure.
-    print(f"full grid seconds: {monotonic() - started:.2f}", flush=True)
+    print(f"grid case seconds: {monotonic() - started:.2f}", flush=True)
     failures = []
     for row in rows:
         try:

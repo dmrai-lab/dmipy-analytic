@@ -10,7 +10,10 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45  # measured maximum 27.2 min over twelve successful runs
+    timeout-minutes: 20  # measured 2.4 to 4.5 min on four workers without the slow tests (first round, December 2026)
+    env:
+      OMP_NUM_THREADS: "1"          # one BLAS thread per xdist worker: four workers, four processors
+      OPENBLAS_NUM_THREADS: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -25,7 +28,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test]"
       - name: Test
-        run: pytest -v --junitxml=junit-test.xml
+        # the `slow` tests run once per change, in the jax lane (every extra installed), not in each version lane
+        run: pytest -v -n 4 --dist loadgroup -m "not slow" --junitxml=junit-test.xml
       - name: Test timings (the JUnit file with every test's time)
         if: always()
         continue-on-error: true            # a diagnostic; a failed upload never fails the job
@@ -40,7 +44,10 @@ jobs:
     # the JAX twins against their numpy definitions, with the jax extra installed, and the harmonic basis against
     # DIPY's (an oracle installed here, never a dependency)
     runs-on: ubuntu-latest
-    timeout-minutes: 45  # measured maximum 27.5 min over twelve successful runs
+    timeout-minutes: 30  # measured 8.8 min on four workers with the slow tests (first round, December 2026)
+    env:
+      OMP_NUM_THREADS: "1"          # one BLAS thread per xdist worker: four workers, four processors
+      OPENBLAS_NUM_THREADS: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -51,8 +58,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test,jax]" dipy pytest-cov
       - name: Test
-        # this run (every extra installed) also writes coverage.json for the coverage floor (.quality.toml)
-        run: pytest -v -rs --junitxml=junit-jax.xml --cov=dmipy_analytic --cov-branch --cov-report=json:coverage.json
+        # this run (every extra installed) runs the `slow` tests too, and also writes coverage.json for the coverage
+        # floor (.quality.toml); pytest-cov combines the workers' data, so the floor sees every line
+        run: pytest -v -rs -n 4 --dist loadgroup --junitxml=junit-jax.xml --cov=dmipy_analytic --cov-branch --cov-report=json:coverage.json
       - name: Coverage floor
         uses: dmrai-lab/.github/.github/actions/coverage@main
       - name: Test timings (the JUnit file with every test's time)

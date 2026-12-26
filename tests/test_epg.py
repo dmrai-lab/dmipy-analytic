@@ -122,3 +122,71 @@ def test_a_winding_of_several_orders_is_the_unit_step_repeated():
     unbalanced = epg.enumerate_pathways(epg.Schedule((epg.Pulse(90.0), epg.Winding(+1, 1.0), epg.Pulse(180.0, 90.0),
                                                       epg.Winding(+3, 1.0, readout=True))), threshold=1e-6)
     assert unbalanced == []                                  # nothing returns to order zero: no echo forms
+
+
+# --------------------------------------------------------------- the pathways add up to the engine
+def _engine_readouts(events, n_orders=64):
+    """``EPGState.signal`` at every readout of ``events``: the engine the pathways are held to."""
+    st = epg.EPGState.equilibrium(n_orders)
+    out = []
+    for ev in events:
+        if isinstance(ev, epg.Pulse):
+            st.pulse(ev.flip_deg, ev.phase_deg)
+        else:
+            st.shift(ev.dk)
+            if ev.readout:
+                out.append(st.signal)
+    return np.array(out)
+
+
+def _pathway_readouts(events, n_readouts, threshold=0.0):
+    """The sum of ``eta`` at every readout, conjugated where the pathway ends in ``F-``."""
+    out = np.zeros(n_readouts, complex)
+    for p in epg.enumerate_pathways(epg.Schedule(tuple(events)), threshold=threshold):
+        out[p.readout_idx] += p.eta if p.final == "F+" else np.conj(p.eta)
+    return out
+
+
+def test_water_kept_along_the_field_since_equilibrium_and_tipped_again_is_counted_once():
+    """Two pulses of 60 degrees leave sin(120) across the field, and winding and unwinding changes nothing."""
+    ev = (epg.Pulse(60.0), epg.Winding(0, 1.0), epg.Pulse(60.0), epg.Winding(1, 1.0),
+          epg.Winding(-1, 1.0, readout=True))
+    got = _pathway_readouts(ev, 1)[0]
+    assert got == pytest.approx(-1j * np.sin(np.radians(120.0)), abs=1e-12)
+    assert got == pytest.approx(_engine_readouts(ev)[0], abs=1e-12)
+
+
+def _random_schedule(rng):
+    """3 to 6 pulses of random flip and phase, windings from -2 to 2, several readouts."""
+    n_pulses = int(rng.integers(3, 7))
+    ev, n_read = [], 0
+    for i in range(n_pulses):
+        ev.append(epg.Pulse(float(rng.uniform(5.0, 175.0)), float(rng.uniform(0.0, 360.0))))
+        for j in range(int(rng.integers(1, 3))):
+            readout = bool(rng.random() < 0.6 or (i == n_pulses - 1 and j == 0))
+            n_read += readout
+            ev.append(epg.Winding(int(rng.integers(-2, 3)), 1.0, readout=readout))
+    return ev, n_read
+
+
+def test_the_pathways_add_up_to_the_engine_at_every_readout_of_random_schedules():
+    rng = np.random.default_rng(20240607)
+    seen_f_minus = 0
+    for _ in range(60):
+        ev, n_read = _random_schedule(rng)
+        want = _engine_readouts(ev)
+        np.testing.assert_allclose(_pathway_readouts(ev, n_read), want, rtol=0.0, atol=1e-12)
+        seen_f_minus += sum(p.final == "F-" for p in epg.enumerate_pathways(epg.Schedule(tuple(ev)), threshold=0.0))
+    assert seen_f_minus > 50                      # the conjugated endings are exercised, not just F+
+
+
+@pytest.mark.parametrize("name,sched", [
+    ("cpmg_120", epg.cpmg_schedule(5, 120.0, TE=0.08)),
+    ("cpmg_180", epg.cpmg_schedule(3, TE=0.06)),
+    ("splice_140", epg.splice_schedule(3, 140.0, ESP=0.01)),
+    ("ste_crushed", epg.ste_schedule(60.0, 75.0, 80.0, delta=0.01, TM=0.05, spoil=4)),
+    ("ste", epg.ste_schedule(delta=0.01, TM=0.05)),
+])
+def test_trains_and_crushed_stimulated_echoes_add_up_to_the_engine(name, sched):
+    want = _engine_readouts(sched.events)
+    np.testing.assert_allclose(_pathway_readouts(sched.events, len(want)), want, rtol=0.0, atol=1e-12)

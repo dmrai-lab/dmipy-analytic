@@ -10,6 +10,63 @@ the project follows [Semantic Versioning](https://semver.org/).
   circles, inside them or both kept apart; finite and instantaneous pulses, any waveform of constant pieces. Second order
   in the tile and in the step; held against free water, the closed cylinder (matrix method) and the long-time diffusivity
   of a square array (Rayleigh multipole series, Perrins et al. 1979), with a planted wrong wall condition caught.
+- **`epg.steady_state_pathways`: the pathways of the steady state by the shape of their waveform.** The pathways that pass at
+  most `2 n` repetitions across the field and any number along it, each with its amplitude in the steady state (its
+  contribution to the signal of `steady_state` at D = 0, conjugated where it ends in `F-`) and its waveform (the sign of the
+  coherence in every repetition, `Pathway.eps_P` with one sample per repetition), largest first down to a share of the
+  signal (`min_share`). Pathways with equal waveforms are joined as they are made (`waveform_key`: equal up to one overall
+  sign and leading or trailing repetitions along the field; repetitions along the field between those across it belong to the
+  waveform), and what feeds the steady state, the recovery of every past repetition, enters as the closed geometric sum over
+  the time spent along the field, `(1 - E1) / (1 - cos(flip) E1)`, not as a cut-off number of repetitions. A pathway is read at
+  order zero after the winding and relaxation of the interval, where `steady_state` reads. The result states the share of
+  the signal the returned pathways carry (complex and by magnitude), the repetitions the longest spans, what the threshold
+  dropped (complete pathways below the share, and branches not followed), what the limit of `2 n` cut, and `rest = signal -
+  sum of amplitudes` from the engine. `waveform_b` gives a waveform's own b from the exponents of `EPGState` (the ones
+  `diffuse` and `steady_state_by_b` use); each returned pathway carries it. Held against `steady_state` (flips 20, 90, 160
+  degrees), against `enumerate_pathways` (waveform and amplitude, pathway by pathway), against `steady_state_by_b` (the
+  histogram of the waveforms' b where the pathways are complete), and for the family of two repetitions across the field,
+  whose amplitudes fall by `exp(-TR/T1) cos(flip)` from one storage time to the next. No claim is made about any
+  publication's figures.
+- **Fixed: `enumerate_pathways` counted an echo twice** when water that had stayed along the field since equilibrium is
+  tipped again (two pulses of 60 degrees with only a winding between gave 1.5 times the transverse magnetisation of
+  `EPGState`). At order zero `F+` and `F-` are one hermitian coherence, and the stored state that has never been
+  transverse is its own conjugate partner: a pulse now branches it into `F+` alone (as the excitation was already seeded),
+  while a stored state that came from the transverse plane is one half of a real number and branches into both. The
+  signal at a readout is the sum of `eta` over the pathways that end in `F+` plus the conjugate of the sum over those that
+  end in `F-`, which `Pathway.final` now states; with `threshold=0` it equals `EPGState` at every readout (held on random
+  schedules to 1e-12). Echo trains and crushed stimulated echoes are unchanged (every recorded value of the parity lane
+  for them is identical); the schedules with several pulses and little spoiling change, and the recorded call that
+  does is declared in `tests/parity_move/reference/declared_changes.json`.
+- **`epg.steady_state_by_b`: the steady state taken apart by b.** The signal of `steady_state` without diffusion split over
+  the b that its pathways have collected (`b`, `amplitude`, so that `sum(amplitude * exp(-b D))` is `steady_state(..., D).signal`
+  for every D), without enumerating pathways: every configuration order carries a histogram over b, a repetition moves
+  that of `F_k` by its transverse b and that of `Z_k` by its longitudinal b (the exponents `EPGState.diffuse` uses, now one
+  method, `_b_over_interval`, and relaxation one function, `_relaxation_factors`, shared by `relax`), the pulse mixes the
+  histograms as it mixes numbers, and recovery enters at b = 0. A move by a b that is no multiple of the bin is split
+  between the two bins around it, which keeps the amplitude and the first moment of b; the result states the second-order
+  error that adds to `exp(-b D)` (`split_variance`, `bin_error`). What lies beyond `b_max` is returned (`beyond`, and
+  `amplitude.sum() + beyond` is the signal at D = 0). The repetitions run until the change of the whole histogram over one
+  is at most `tol` (stated with the number of repetitions; refused by name when not reached in `max_repetitions`), the
+  orders are those `steady_state` takes at D = 0, and `b_of_one` gives a gradient that winds nothing itself (oscillating)
+  its b per repetition across the field. Held against `steady_state` (flips 20, 90, 160 degrees, D from 0 to 1 um2/ms),
+  against `enumerate_pathways` for four repetitions, against the stimulated echoes alone, against the derivative with
+  respect to D at 0, and against a solved repetition that does not diffuse in its winding. The pathways by their waveform
+  (the second half of the request) are not in this change.
+- **`MatrixPore.steady_state` and `MatrixPore.periods`: the steady state of diffusion-weighted SSFP for water in a
+  closed pore** (plane, cylinder, sphere). The configuration states' factor for diffusion is Gaussian and does not
+  hold for water that cannot leave; here the pore's modes carry `M+`, its conjugate partner and `Mz`, the pulse
+  mixes the three (`epg.rf_operator`), `M+` is multiplied over the interval by the pore's propagator of `signal`
+  (now one `_propagator`, shared) with `exp(-TR/T2)`, `Mz` regrows in the uniform mode alone, and the steady state is
+  one linear solve `(1 - A)^-1 b`. A pore stands somewhere in the voxel and the gradient's net area winds a phase
+  over that place in every repetition: the result is the mean over `theta`, `M+` gaining `exp(i theta)` per
+  repetition (24 values, one for a waveform without net area), with the share a finite `n_winding` could alias in
+  measured and raised above `winding_tol`. The modes are chosen and checked by the pore's own rule and reported
+  (`mode_info`, `target_error` 1e-6). `periods` gives the echo at every repetition on the way from the equilibrium.
+  With the settings of Tendler et al. 2025 (doi:10.1038/s41598-025-87377-x, Fig. 8), cylinders of 0.5, 2, 5, 10 and
+  30 um give 0.025701, 0.025653, 0.024720, 0.021131 and 0.011893. The signal equals `epg.steady_state` without
+  diffusion for a narrow pore and with D = 0, approaches it for a wide plane, and is held against 30,000 molecules
+  walked, turned and relaxed one by one (seeded, error stated, period by period in real and imaginary part, and with
+  an oscillating gradient without net area).
 
 - **`EPGState.diffuse` and `EPGState.move`, and `steady_state`.** Free Gaussian diffusion (`exp(-D q^2 m2)`) and
   whole-ensemble motion at a speed `v` (`exp(-i q v m1)`, sign in the docstring) over an interval, both from one
