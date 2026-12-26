@@ -86,3 +86,19 @@ Airy rate of the localisation regime) and the replay checks against it
 * **The relaxivity ladder runs only on the GPU tier**, and it holds the fused engine (not a replay) to the Robin
   eigenvalue.
 * **The plane has no replay-vs-form check**; the matrix-method oracle covers the sphere and the cylinder.
+
+## The 2-D Bloch-Torrey solver on packed cells
+
+`bloch_torrey_2d.BlochTorrey2D` (beside `BlochTorrey1D`, the same conventions: SI units, the gradient is the one played, an
+ideal 180 conjugates the magnetisation) solves the Bloch-Torrey equation in a square cell, periodic in x and y, with
+impermeable circular walls, deterministically: linear finite elements on the graded body-fitted mesh of
+`cell_mesh.build_cell_mesh`, `m = exp(-i q(t).x) u` so that `u` is periodic, TR-BDF2 in time. Water outside the circles,
+inside them, or both kept apart; finite pulses, instantaneous pulses and any waveform of constant pieces. It is second
+order in the tile and in the step (`refine` divides every tile). Held against:
+
+| case | test | result |
+|---|---|---|
+| free water, finite and instantaneous pulses | `tests/test_bloch_torrey_2d.py::test_free_water_is_exp_minus_D_int_q2_for_finite_and_instantaneous_pulses` | exact; step error falls fourfold |
+| closed cylinder (inside water, finite pulses), matrix method | `::test_closed_cylinder_error_falls_fourfold_when_tiles_and_steps_are_halved` (and the tiles-alone and steps-alone twins) | error falls fourfold per halving |
+| square array, long-time diffusivity of the outside water (Rayleigh multipole series, Perrins et al. 1979), loose and gap = 0.03 R | `::test_square_array_long_time_diffusivity_against_the_multipole_series` | within the stated tolerances |
+| a wrong wall condition | `::test_a_wrong_wall_condition_is_caught_by_the_cylinder_comparison` | caught |

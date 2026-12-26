@@ -4,6 +4,13 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **`bloch_torrey_2d.BlochTorrey2D`: the Bloch-Torrey equation on a periodic cell of circles, without walkers.** Linear
+  finite elements on a graded, body-fitted triangle mesh (`cell_mesh`: nodes on the circles, tiles graded from the local
+  gap, periodic), the phase `exp(-i q.x)` factored out so the cell stays periodic, TR-BDF2 in time; water outside the
+  circles, inside them or both kept apart; finite and instantaneous pulses, any waveform of constant pieces. Second order
+  in the tile and in the step; held against free water, the closed cylinder (matrix method) and the long-time diffusivity
+  of a square array (Rayleigh multipole series, Perrins et al. 1979), with a planted wrong wall condition caught.
+
 - **`EPGState.diffuse` and `EPGState.move`, and `steady_state`.** Free Gaussian diffusion (`exp(-D q^2 m2)`) and
   whole-ensemble motion at a speed `v` (`exp(-i q v m1)`, sign in the docstring) over an interval, both from one
   reading of the interval (`q`, `dt`, `tau`: a gradient of length `tau` at its start winds the transverse states from
