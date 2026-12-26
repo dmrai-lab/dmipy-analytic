@@ -4,6 +4,22 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **`MatrixPore.steady_state` and `MatrixPore.periods`: the steady state of diffusion-weighted SSFP for water in a
+  closed pore** (plane, cylinder, sphere). The configuration states' factor for diffusion is Gaussian and does not
+  hold for water that cannot leave; here the pore's modes carry `M+`, its conjugate partner and `Mz`, the pulse
+  mixes the three (`epg.rf_operator`), `M+` is multiplied over the interval by the pore's propagator of `signal`
+  (now one `_propagator`, shared) with `exp(-TR/T2)`, `Mz` regrows in the uniform mode alone, and the steady state is
+  one linear solve `(1 - A)^-1 b`. A pore stands somewhere in the voxel and the gradient's net area winds a phase
+  over that place in every repetition: the result is the mean over `theta`, `M+` gaining `exp(i theta)` per
+  repetition (24 values, one for a waveform without net area), with the share a finite `n_winding` could alias in
+  measured and raised above `winding_tol`. The modes are chosen and checked by the pore's own rule and reported
+  (`mode_info`, `target_error` 1e-6). `periods` gives the echo at every repetition on the way from the equilibrium.
+  Reproduces the cylinders of 0.5 to 30 um of Tendler et al. 2025 (doi:10.1038/s41598-025-87377-x, Fig. 8; 0.025701,
+  0.025653, 0.024720, 0.021131, 0.011893), equals `epg.steady_state` without diffusion for a narrow pore and with D
+  = 0, approaches it for a wide plane, and is held against 30,000 molecules walked, turned and relaxed one by one
+  (seeded, error stated, period by period in real and imaginary part, and with an oscillating gradient without net
+  area).
+
 - **`EPGState.diffuse` and `EPGState.move`, and `steady_state`.** Free Gaussian diffusion (`exp(-D q^2 m2)`) and
   whole-ensemble motion at a speed `v` (`exp(-i q v m1)`, sign in the docstring) over an interval, both from one
   reading of the interval (`q`, `dt`, `tau`: a gradient of length `tau` at its start winds the transverse states from

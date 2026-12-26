@@ -81,6 +81,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .._extras import need
+from ..epg import rf_operator
 from ..constants import GAMMA
 
 #: Quadrature nodes across the unit pore's radius/thickness and around its angle.
@@ -523,10 +524,19 @@ def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None, reuse_
     """
     g = np.asarray(g, np.float64)
     flips = _refocus_steps(refocus, len(g))
-    runs = _runs(g, flips)
-    if max_exact_runs is not None and len(runs) > max_exact_runs:
+    if max_exact_runs is not None and len(_runs(g, flips)) > max_exact_runs:
         beta, U = eig
         return _strang(lam, D, beta, U, g[:, 0], float(dt), flips)
+    M = _propagator(lam, D, B, g, dt, refocus=refocus, reuse_steps=reuse_steps)
+    return complex(M[0] if reuse_steps else M[0, 0])
+
+
+def _propagator(lam, D, B, g, dt, *, refocus=(), reuse_steps=False):
+    """The ordered product of the run propagators of :func:`_echo`: the matrix (N, N) taking the mode coefficients
+    before the waveform to those after it (with ``reuse_steps``, the ground mode's column, shape (N,))."""
+    g = np.asarray(g, np.float64)
+    flips = _refocus_steps(refocus, len(g))
+    runs = _runs(g, flips)
     expm = need("scipy.linalg").expm
     if reuse_steps:
         M = np.zeros(len(lam), dtype=complex)
@@ -566,7 +576,7 @@ def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None, reuse_
                 del cache[key]
     if k in flips:
         M = M.conj()
-    return complex(M[0] if reuse_steps else M[0, 0])
+    return M
 
 
 def _strang(lam, D, beta, U, g, dt, flips):
@@ -687,6 +697,60 @@ class MatrixPore:
         value = _echo(self.lam, self.D, self.B[None], g[:, None], dt, refocus=refocus,
                       max_exact_runs=_MAX_EXACT_RUNS, eig=(self._beta, self._U))
         return (value, None) if return_info else value
+
+
+    def steady_state(self, waveform, dt, TR, flip_deg, T1, T2, phase_deg=0.0, *, target_error=1e-6,
+                     n_winding=24, winding_tol=1e-6):
+        """The periodic steady state of diffusion-weighted SSFP for water that cannot leave this pore: a
+        :class:`PoreSteadyState` whose ``signal`` is the complex transverse magnetisation of the pore's mean at
+        the END of a repetition (after the interval, before the next pulse), the quantity of
+        :func:`dmipy_analytic.epg.steady_state`. Units SI (T/m, s, m^2/s), flip and phase in degrees.
+
+        **One repetition.** A pulse (``flip_deg``, ``phase_deg``), then an interval of length ``TR`` that holds
+        the gradient ``waveform`` from its start and rests for the remainder. ``waveform`` is the per-step
+        amplitudes along the measured axis (T/m, steps of ``dt``), or a tuple ``(G, tau)``: the constant
+        amplitude ``G`` for the time ``tau`` (a whole number of ``dt``). Configuration states serve free water
+        only, their factor for diffusion being Gaussian; here the pore's modes carry three vectors per mode: the
+        transverse magnetisation ``M+``, its conjugate partner and ``Mz``. The pulse mixes the three, mode by mode
+        (:func:`dmipy_analytic.epg.rf_operator`); over the interval ``M+`` is multiplied by the pore's
+        propagator of :meth:`signal` and ``exp(-TR/T2)``, the partner by the conjugate, ``Mz`` by
+        ``exp(-D lam TR - TR/T1)`` and regrows toward equilibrium in the uniform mode alone. One repetition is
+        the affine map ``x -> A x + b`` and the steady state is ``(1 - A)^-1 b``: one linear solve, with no
+        repetition until it settles.
+
+        **The trap: the pore stands somewhere in the voxel.** The gradient's net area winds a phase across the
+        voxel, and a pore at another place gains a different phase in every repetition. Solving for one pore at
+        the origin leaves that phase out and gives the wrong answer (a much larger signal for a gradient of a
+        few cycles per voxel). The voxel's mean is the mean over ``theta`` when ``M+`` gains ``exp(i theta)`` in
+        every repetition, ``theta`` evenly spaced over a circle: ``n_winding`` solves, 24 by default. For a
+        waveform without net area ``theta`` is zero and one solve is exact. The share of the signal that
+        harmonics of the circle too high for ``n_winding`` would alias in is measured and reported as
+        ``winding_truncation``; above ``winding_tol`` it raises ``ValueError``, never silently.
+
+        **Modes.** Chosen and checked by the pore's own rule (:func:`matrix_restricted_signal`): a pair or
+        count is refined until a larger basis changes the signal by less than ``target_error`` (absolute,
+        in the magnitude); a fixed ``n_modes`` of the pore is used as given and warns above the target. The
+        measurement is on the result as ``mode_info`` (``None`` for the plane, whose cosines are not refined).
+        """
+        problem = _ssfp_problem(self, waveform, dt, TR, flip_deg, T1, T2, phase_deg, n_winding)
+        info, pore = _checked_ssfp(self, problem, target_error, lambda m: _ssfp_solve(m, problem)[0])
+        signal, theta, winding, mz = _ssfp_solve(pore, problem)
+        _check_winding(winding, winding_tol)
+        return PoreSteadyState(complex(signal), info, len(theta), float(winding), float(target_error), mz)
+
+    def periods(self, waveform, dt, TR, flip_deg, T1, T2, phase_deg=0.0, *, n_periods, n_modes=None,
+                n_winding=24):
+        """The complex echo at the end of each of the first ``n_periods`` repetitions, from the equilibrium
+        (``Mz`` = 1, no transverse magnetisation) before the first pulse: the way to the steady state of
+        :meth:`steady_state`, with the same arguments and the same mean over the voxel. ``n_modes`` is this pore's
+        own basis unless a pair (a count for the plane) is given here; it is not refined."""
+        problem = _ssfp_problem(self, waveform, dt, TR, flip_deg, T1, T2, phase_deg, n_winding)
+        pore = self if n_modes is None and not self._adaptive else MatrixPore(
+            self.shape, self.size, self.D, n_modes=n_modes if n_modes is not None else _ssfp_seed(self, problem))
+        count = int(n_periods)
+        if count < 1 or count != n_periods:
+            raise ValueError(f"n_periods is a positive integer, not {n_periods!r}")
+        return _ssfp_echoes(pore, problem, count)
 
 
 #: the series truncation of the annulus when none is given, the (angular, radial) pair: its radial modes decay at
@@ -1296,6 +1360,157 @@ def _projected(shape, g, dt, D, size, n_modes, target_error, *, refocus=(), effe
 
     schedule = g if effective is None else effective
     return _checked_modes(shape, schedule[:, None], dt, D, size, n_modes, target_error, solve)
+
+
+# ------------------------------------------------------------------ steady-state diffusion-weighted SSFP in a pore
+class PoreSteadyState(NamedTuple):
+    """The result of :meth:`MatrixPore.steady_state`: ``signal`` (complex, the voxel's mean at the end of a
+    repetition), ``mode_info`` (:class:`ModeConvergence` of the basis, ``None`` for the plane), ``n_winding`` (the
+    number of ``theta`` solved, 1 for a waveform without net area), ``winding_truncation`` (the largest harmonic
+    of the circle over ``theta`` relative to the largest signal, 0 for one solve), ``target_error`` and ``mz``
+    (the pore's mean longitudinal magnetisation at the same moment)."""
+
+    signal: complex
+    mode_info: ModeConvergence | None
+    n_winding: int
+    winding_truncation: float
+    target_error: float
+    mz: float
+
+
+class _SSFP(NamedTuple):
+    g: np.ndarray
+    dt: float
+    TR: float
+    flip_deg: float
+    phase_deg: float
+    T1: float
+    T2: float
+    theta: np.ndarray
+
+
+def _ssfp_problem(pore, waveform, dt, TR, flip_deg, T1, T2, phase_deg, n_winding):
+    if pore.shape not in DEFAULT_MODES:
+        raise ValueError(f"the steady state is solved for a plane, a cylinder and a sphere, not a {pore.shape}")
+    dt = _physical_scalar("dt", dt)
+    TR = _physical_scalar("TR", TR)
+    T1, T2 = _physical_scalar("T1", T1), _physical_scalar("T2", T2)
+    flip, phase = float(_real_array("flip_deg", flip_deg)), float(_real_array("phase_deg", phase_deg))
+    if isinstance(waveform, tuple):
+        if len(waveform) != 2:
+            raise ValueError("a waveform given as a tuple is (G, tau): an amplitude (T/m) and a duration (s)")
+        G, tau = float(_real_array("G", waveform[0])), _physical_scalar("tau", waveform[1])
+        steps = tau / dt
+        if abs(steps - round(steps)) > 1e-6 * max(1.0, steps):
+            raise ValueError(f"tau={tau:.6g} s is not a whole number of steps of dt={dt:.6g} s")
+        g = np.full(int(round(steps)), G)
+    else:
+        g = _real_array("waveform", waveform)
+        if g.ndim != 1 or len(g) == 0 or not np.all(np.isfinite(g)):
+            raise ValueError("waveform must be a finite non-empty 1-D array of amplitudes (T/m), or a tuple (G, tau)")
+    if len(g) * dt > TR * (1.0 + 1e-9):
+        raise ValueError(f"the waveform lasts {len(g) * dt:.6g} s, longer than TR={TR:.6g} s")
+    area = float(np.sum(g) * dt)
+    if abs(area) <= ECHO_RTOL * float(np.sum(np.abs(g)) * dt):
+        theta = np.zeros(1)                                    # no net area: no winding over the voxel
+    else:
+        count = int(n_winding)
+        if count < 2 or count != n_winding:
+            raise ValueError(f"n_winding is an integer of at least 2 for a waveform with net area, not {n_winding!r}")
+        theta = 2.0 * np.pi * np.arange(count) / count
+    return _SSFP(g, dt, TR, flip, phase, T1, T2, theta)
+
+
+def _ssfp_seed(pore, problem):
+    """The pore's own first choice of modes for this waveform (an int for the plane)."""
+    if pore.shape == "plane":
+        return DEFAULT_MODES["plane"]
+    return _mode_seed(problem.g[:, None], problem.dt, pore.D, pore.size / 2)[0]
+
+
+def _ssfp_blocks(pore, problem):
+    """The interval's three propagators over the pore's modes: ``P`` (N, N) of ``M+`` (waveform, rest, ``exp(-TR/T2)``,
+    the partner's is its conjugate) and the diagonal ``ez`` of ``Mz``."""
+    p, lam = problem, pore.lam
+    rest = p.TR - len(p.g) * p.dt
+    P = _propagator(lam, pore.D, pore.B[None], p.g[:, None], p.dt)
+    P = np.exp(-max(rest, 0.0) * pore.D * lam)[:, None] * P * np.exp(-p.TR / p.T2)
+    return P, np.exp(-p.TR * (pore.D * lam + 1.0 / p.T1))
+
+
+def _ssfp_map(pore, problem):
+    """The affine map of one repetition at every ``theta``: ``A`` (n_theta, 3N, 3N) and ``b`` (3N,) acting on the
+    stacked ``(M+, partner, Mz)`` mode coefficients."""
+    P, ez = _ssfp_blocks(pore, problem)
+    N, p = len(pore.lam), problem
+    pulse = np.kron(rf_operator(p.flip_deg, p.phase_deg), np.eye(N))
+    A = np.zeros((len(p.theta), 3 * N, 3 * N), complex)
+    for j, th in enumerate(p.theta):
+        A[j, :N, :N] = np.exp(1j * th) * P
+        A[j, N:2 * N, N:2 * N] = np.exp(-1j * th) * P.conj()
+        A[j, 2 * N:, 2 * N:] = np.diag(ez)
+    b = np.zeros(3 * N, complex)
+    b[2 * N] = 1.0 - ez[0]                                      # Mz grows back in the uniform mode alone
+    return A @ pulse, b
+
+
+def _winding_harmonic(values):
+    """The largest harmonic of the circle over ``theta`` that ``len(values)`` points can resolve, over the largest
+    value: what the finite number of ``theta`` could be aliasing into the mean."""
+    if len(values) < 2:
+        return 0.0
+    spectrum = np.abs(np.fft.fft(values)) / len(values)
+    top = max(len(values) // 2 - 1, 1)
+    scale = np.abs(values).max()
+    return float(spectrum[[top, -top, len(values) // 2]].max() / scale) if scale > 0 else 0.0
+
+
+def _ssfp_solve(pore, problem):
+    """``(signal, theta, winding_truncation, mz)`` of the steady state ``(1 - A)^-1 b`` mean over ``theta``."""
+    A, b = _ssfp_map(pore, problem)
+    n = A.shape[1]
+    x = np.linalg.solve(np.eye(n)[None] - A, np.broadcast_to(b[None, :, None], (len(A), n, 1)))[:, :, 0]
+    echo = x[:, 0]
+    mz = x[:, 2 * len(pore.lam)].real
+    return complex(echo.mean()), problem.theta, _winding_harmonic(echo), float(mz.mean())
+
+
+def _ssfp_echoes(pore, problem, count):
+    A, b = _ssfp_map(pore, problem)
+    x = np.zeros((len(A), A.shape[1]), complex)
+    x[:, 2 * len(pore.lam)] = 1.0
+    out = np.empty(count, complex)
+    for k in range(count):
+        x = np.einsum("tij,tj->ti", A, x) + b[None]
+        out[k] = x[:, 0].mean()
+    return out
+
+
+def _check_winding(winding, tol):
+    if winding > tol:
+        raise ValueError(f"the mean over the voxel is truncated: the highest harmonic of theta holds {winding:.3g} "
+                         f"of the largest signal, above winding_tol={tol:g}; raise n_winding")
+
+
+def _checked_ssfp(pore, problem, target_error, signal_at):
+    """Select and check the pore's modes for the steady state with the rule of :func:`matrix_restricted_signal`
+    (:func:`_checked_modes`: the absolute change in the magnitude at a larger basis). Returns ``(info, pore)``,
+    the measurement (``None`` for the plane and for a waveform without gradient) and the pore at the settled basis."""
+    D, size, shape = pore.D, pore.size, pore.shape
+    if shape == "plane":
+        n = pore._key
+        larger = n + max(2, n // 4)
+        error = float(abs(abs(signal_at(pore)) - abs(signal_at(MatrixPore(shape, size, D, n_modes=larger)))))
+        if not np.isfinite(error) or error > target_error:
+            raise ValueError(f"n_modes={n} changes the plane's steady state by {error:.6g} at {larger}, above "
+                             f"target_error={float(target_error):g}; give more cosine modes")
+        return None, pore
+    if not np.any(problem.g):
+        return None, MatrixPore(shape, size, D, n_modes=(0, 1))
+    modes = None if pore._adaptive else pore._key
+    _, info = _checked_modes(shape, problem.g[:, None], problem.dt, D, size, modes, target_error,
+                             lambda pair: signal_at(MatrixPore(shape, size, D, n_modes=pair)))
+    return info, MatrixPore(shape, size, D, n_modes=info.n_modes)
 
 
 def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
