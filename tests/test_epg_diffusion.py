@@ -206,6 +206,7 @@ def _rms(a):
     return float(np.sqrt(np.mean(np.abs(a) ** 2)))
 
 
+@pytest.mark.xdist_group("epg_jolts")      # the tests of the module fixture `jolts` share one worker, which builds it once
 @pytest.mark.parametrize("name", ["rest", "along", "against"])
 def test_the_states_follow_free_molecules_period_by_period_real_and_imaginary(jolts, name):
     """Rest, a jolt along the gradient and one against it, every period, real and imaginary part. The jolt moves
@@ -222,6 +223,7 @@ def test_the_states_follow_free_molecules_period_by_period_real_and_imaginary(jo
         assert _rms((walked - flipped)[after]) > 5 * _rms((walked - states)[after])   # the sign is seen
 
 
+@pytest.mark.xdist_group("epg_jolts")
 def test_a_jolt_along_and_against_are_not_the_same_signal(jolts):
     after = slice(JOLT_AT + 1, JOLT_AT + 11)
     assert _rms((jolts["along"][0] - jolts["against"][0])[after]) > 5e-3
