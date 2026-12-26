@@ -270,8 +270,14 @@ def test_changelog_notes_the_low_order_watson_correction():
 
 
 # ------------------------------------------------------------------------------------------------ the committed file
-def _declared():
+def _declared_all():
     return parity.load_declared(REFERENCE / "declared_changes.json")
+
+
+def _declared():
+    """The declared Watson entries of ``GROUP``: the file also declares the pathway entries of ``g04_epg`` (below)."""
+    rtol, reasons, committed = _declared_all()
+    return rtol, {gk: reason for gk, reason in reasons.items() if gk[0] == GROUP}, committed
 
 
 def test_every_declared_change_is_a_watson_entry_of_the_orientation_group_with_a_reason():
@@ -351,3 +357,21 @@ def test_the_code_agrees_with_the_committed_reference_to_the_declared_tolerance(
     arrays = parity._load(REFERENCE, GROUP)["arrays"]
     for _, k in reasons:
         np.testing.assert_allclose(_call(k), arrays[k], rtol=rtol, atol=0.0, err_msg=k)
+
+
+def test_the_declared_pathway_entries_are_the_two_arrays_of_the_one_schedule_the_repair_moves():
+    """The recorded per-readout counts and sums of ``eta`` of the schedule whose pathways the repair of the branch out of a
+    stored state at order zero changes: declared with a reason, and the committed reference holds the repaired values."""
+    rtol, reasons, committed = _declared_all()
+    others = {gk: r for gk, r in reasons.items() if gk[0] != GROUP}
+    assert set(others) == {("g04_epg", "hand/count_by_readout"), ("g04_epg", "hand/eta_sum_by_readout")}
+    assert all(len(r.splitlines()) == 1 and "branches into F+ alone" in r for r in others.values())
+    spec = importlib.util.spec_from_file_location("parity_calls", PARITY_DIR / "calls.py")
+    calls = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(calls)
+    from dmipy_analytic import epg
+    now = calls.g04_epg(epg)
+    arrays = parity._load(committed, "g04_epg")["arrays"]
+    for _, key in others:
+        np.testing.assert_allclose(now[key], arrays[key], rtol=rtol, atol=0.0, err_msg=key)
+    assert list(now["hand/count_by_readout"]) == [0.0, 2.0]     # none reaches order zero at the first readout, two at the second

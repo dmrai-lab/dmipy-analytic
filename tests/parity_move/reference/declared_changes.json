@@ -170,6 +170,16 @@
    "group": "g03_orientation",
    "key": "watson_zonal_ratios/701.0/8",
    "reason": "the ratios above the old kappa = 700 switch now come from the recurrence or the 13-term large-kappa series (above max(700, l_top (l_top + 1))) instead of the two-term expansion, which was off by up to 63 percent; new maximum relative error against the 50-digit reference is at most 1e-14"
+  },
+  {
+   "group": "g04_epg",
+   "key": "hand/count_by_readout",
+   "reason": "enumerate_pathways counted an echo twice when water that had stayed along the field since equilibrium is tipped again (the stored state at order zero was its own conjugate partner and branched into both F+ and F-); it now branches into F+ alone, so the schedule's pathways with two pulses and no crusher between them change (here the pathway count of the readouts and the sum of eta). Schedules without such a state (trains, crushed stimulated echoes) are identical"
+  },
+  {
+   "group": "g04_epg",
+   "key": "hand/eta_sum_by_readout",
+   "reason": "enumerate_pathways counted an echo twice when water that had stayed along the field since equilibrium is tipped again (the stored state at order zero was its own conjugate partner and branched into both F+ and F-); it now branches into F+ alone, so the schedule's pathways with two pulses and no crusher between them change (here the pathway count of the readouts and the sum of eta). Schedules without such a state (trains, crushed stimulated echoes) are identical"
   }
  ]
 }

@@ -4,6 +4,33 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **`epg.steady_state_pathways`: the pathways of the steady state by the shape of their waveform.** The pathways that pass at
+  most `2 n` repetitions across the field and any number along it, each with its amplitude in the steady state (its
+  contribution to the signal of `steady_state` at D = 0, conjugated where it ends in `F-`) and its waveform (the sign of the
+  coherence in every repetition, `Pathway.eps_P` with one sample per repetition), largest first down to a share of the
+  signal (`min_share`). Pathways with equal waveforms are joined as they are made (`waveform_key`: equal up to one overall
+  sign and leading or trailing repetitions along the field; repetitions along the field between those across it belong to the
+  waveform), and what feeds the steady state, the recovery of every past repetition, enters as the closed geometric sum over
+  the time spent along the field, `(1 - E1) / (1 - cos(flip) E1)`, not as a cut-off number of repetitions. A pathway is read at
+  order zero after the winding and relaxation of the interval, where `steady_state` reads. The result states the share of
+  the signal the returned pathways carry (complex and by magnitude), the repetitions the longest spans, what the threshold
+  dropped (complete pathways below the share, and branches not followed), what the limit of `2 n` cut, and `rest = signal -
+  sum of amplitudes` from the engine. `waveform_b` gives a waveform's own b from the exponents of `EPGState` (the ones
+  `diffuse` and `steady_state_by_b` use); each returned pathway carries it. Held against `steady_state` (flips 20, 90, 160
+  degrees), against `enumerate_pathways` (waveform and amplitude, pathway by pathway), against `steady_state_by_b` (the
+  histogram of the waveforms' b where the pathways are complete), and for the family of two repetitions across the field,
+  whose amplitudes fall by `exp(-TR/T1) cos(flip)` from one storage time to the next. No claim is made about any
+  publication's figures.
+- **Fixed: `enumerate_pathways` counted an echo twice** when water that had stayed along the field since equilibrium is
+  tipped again (two pulses of 60 degrees with only a winding between gave 1.5 times the transverse magnetisation of
+  `EPGState`). At order zero `F+` and `F-` are one hermitian coherence, and the stored state that has never been
+  transverse is its own conjugate partner: a pulse now branches it into `F+` alone (as the excitation was already seeded),
+  while a stored state that came from the transverse plane is one half of a real number and branches into both. The
+  signal at a readout is the sum of `eta` over the pathways that end in `F+` plus the conjugate of the sum over those that
+  end in `F-`, which `Pathway.final` now states; with `threshold=0` it equals `EPGState` at every readout (held on random
+  schedules to 1e-12). Echo trains and crushed stimulated echoes are unchanged (every recorded value of the parity lane
+  for them is identical); the schedules with several pulses and little spoiling change, and the recorded call that
+  does is declared in `tests/parity_move/reference/declared_changes.json`.
 - **`epg.steady_state_by_b`: the steady state taken apart by b.** The signal of `steady_state` without diffusion split over
   the b that its pathways have collected (`b`, `amplitude`, so that `sum(amplitude * exp(-b D))` is `steady_state(..., D).signal`
   for every D), without enumerating pathways: every configuration order carries a histogram over b, a repetition moves

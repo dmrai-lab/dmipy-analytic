@@ -27,6 +27,12 @@ signal without diffusion split over the b its pathways have collected, a histogr
 in place of one number, so that ``sum(amplitude * exp(-b D))`` is the signal of :func:`steady_state` for every ``D``,
 with no pathway enumerated (their number grows as three to the power of the repetitions).
 
+**By shape.** :func:`steady_state_pathways` returns the pathways of the steady state themselves, those that pass at most ``2 n``
+repetitions across the field and any number along it, each with its amplitude and its waveform (the sign of the coherence
+in every repetition, as :meth:`Pathway.eps_P`), those with equal waveforms joined as they are made and the stored state
+before the first repetition across the field summed in closed form, largest first down to a share of the signal; it opens
+the power spectrum of each waveform, and :func:`waveform_b` its b.
+
 **Phases are the lab's.** ``phase_deg`` is the B1 phase, 0 about x and 90 about y, for every pulse including the
 excitation, and the equilibrium magnetisation is tipped into the transverse plane exactly as that pulse leaves it. So
 the CPMG geometry -- refocusing about the axis the magnetisation lies along -- is a train whose refocusing pulses are
@@ -41,13 +47,15 @@ J. Magn. Reson. 78:397-407.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 
 import numpy as np
 
 __all__ = ["Pulse", "Winding", "Schedule", "Pathway", "enumerate_pathways", "splice_schedule", "cpmg_schedule",
            "ste_schedule", "ste_amplitude", "rf_operator", "EPGState", "split_by_gate", "train_weights", "SteadyState",
-           "steady_state", "SteadyStateByB", "steady_state_by_b"]
+           "steady_state", "SteadyStateByB", "steady_state_by_b", "waveform_key", "waveform_b", "ShapePathway",
+           "SteadyStatePathways", "steady_state_pathways"]
 
 
 @dataclass(frozen=True)
@@ -90,11 +98,14 @@ class Pathway:
     """One branch that reaches coherence order zero at a readout: its amplitude and its history.
 
     ``intervals`` is ``((state, duration), ...)`` over the windings up to the readout, with ``state`` one of
-    ``'F+'``, ``'F-'`` (transverse) or ``'Z'`` (stored).
+    ``'F+'``, ``'F-'`` (transverse) or ``'Z'`` (stored) DURING that interval. ``final`` is the state AT the readout, after
+    the last winding (``'F+'`` or ``'F-'``; a winding across order zero turns one into the other, so it is not the last
+    label). A pathway that ends in ``'F-'`` carries the conjugate of the observable: see :func:`enumerate_pathways`.
     """
     eta: complex
     intervals: tuple
     readout_idx: int
+    final: str = "F+"
 
     def _lay(self, dt, value):
         segs = [np.full(max(1, int(round(d / float(dt)))), value(st), float) for st, d in self.intervals]
@@ -118,21 +129,30 @@ def _branch(paths, flip_deg, phase_deg, threshold):
     At phase zero this is the rotation about x; a phase ``phi`` carries the three factors ``exp(2i phi)`` on
     the transverse-to-conjugate term and ``exp(+-i phi)`` on the terms that couple to and from the
     longitudinal store.
+
+    A path is ``(k, state, amplitude, history, own)``; ``own`` is true for the stored state that has stayed along the
+    field since equilibrium and is therefore its own conjugate partner (real, at order zero). At order zero ``F+`` and
+    ``F-`` are one hermitian coherence, so a branch out of the store into both counts it twice when the store is its
+    own partner: that one branches into ``F+`` alone. A stored state that came from the transverse plane holds one half
+    of a real number (its partner half is the conjugate, carried by the ``F-`` branch that is read conjugated), and
+    branches into both.
     """
     a, phi = np.radians(float(flip_deg)), np.radians(float(phase_deg))
     c2, s2, sa, ca = np.cos(a / 2) ** 2, np.sin(a / 2) ** 2, np.sin(a), np.cos(a)
     e1, e2 = np.exp(1j * phi), np.exp(2j * phi)
     out = []
-    for k, st, amp, hist in paths:
+    for k, st, amp, hist, own in paths:
+        cand: list = []
         if st == "F+":
-            cand = ((k, "F+", c2 * amp, hist), (k, "F-", np.conj(e2) * s2 * amp, hist),
-                    (k, "Z", -0.5j * sa * np.conj(e1) * amp, hist))
+            cand = [(k, "F+", c2 * amp, hist, False), (k, "F-", np.conj(e2) * s2 * amp, hist, False),
+                    (k, "Z", -0.5j * sa * np.conj(e1) * amp, hist, False)]
         elif st == "F-":
-            cand = ((k, "F+", e2 * s2 * amp, hist), (k, "F-", c2 * amp, hist),
-                    (k, "Z", 0.5j * sa * e1 * amp, hist))
+            cand = [(k, "F+", e2 * s2 * amp, hist, False), (k, "F-", c2 * amp, hist, False),
+                    (k, "Z", 0.5j * sa * e1 * amp, hist, False)]
         else:
-            cand = ((k, "F+", -1j * sa * e1 * amp, hist), (k, "F-", 1j * sa * np.conj(e1) * amp, hist),
-                    (k, "Z", ca * amp, hist))
+            cand = [(k, "F+", -1j * sa * e1 * amp, hist, False), (k, "Z", ca * amp, hist, own)]
+            if not own:
+                cand.append((k, "F-", 1j * sa * np.conj(e1) * amp, hist, False))
         out.extend(c for c in cand if abs(c[2]) >= threshold)
     return out
 
@@ -141,15 +161,15 @@ def _wind_once(paths, step):
     """One unit winding: transverse orders move by ``step``, the store does not, and an order crossing zero
     becomes its conjugate partner (``F+`` at order 0 wound down is ``F-`` at order 1)."""
     out = []
-    for k, st, amp, hist in paths:
+    for k, st, amp, hist, own in paths:
         if st == "Z":
-            out.append((k, "Z", amp, hist))
+            out.append((k, "Z", amp, hist, own))
         elif st == "F+":
             nk = k + step
-            out.append((nk, "F+", amp, hist) if nk >= 0 else (1, "F-", np.conj(amp), hist))
+            out.append((nk, "F+", amp, hist, own) if nk >= 0 else (1, "F-", np.conj(amp), hist, own))
         else:
             nk = k - step
-            out.append((nk, "F-", amp, hist) if nk >= 0 else (1, "F+", np.conj(amp), hist))
+            out.append((nk, "F-", amp, hist, own) if nk >= 0 else (1, "F+", np.conj(amp), hist, own))
     return out
 
 
@@ -168,8 +188,21 @@ def enumerate_pathways(schedule, threshold=1e-2):
     :class:`Winding`, and collects the transverse coherence at order zero wherever a readout is marked. A
     branch whose amplitude falls below ``threshold`` is dropped, so the cost is bounded by what actually
     contributes. Returns the pathways sorted by readout and then by descending amplitude.
+
+    **How the amplitudes are added.** The observable at a readout, ``EPGState.signal`` there, is
+    ``sum(eta for the pathways that end in 'F+') + conj(sum(eta for those that end in 'F-'))`` (``Pathway.final``), each
+    coherence once. At order zero ``F+`` and ``F-`` are one hermitian coherence and a pathway ending in ``F-`` is carried
+    as the conjugate of its contribution; the plain sum of all ``eta`` is not the signal. With ``threshold=0`` the sum
+    equals the engine to rounding; a positive threshold leaves out the branches below it.
+
+    **Order zero.** A stored state at order zero that has stayed along the field since equilibrium is its own conjugate
+    partner, and a pulse branches it into ``F+`` alone (the first pulse is seeded the same way). A stored state that
+    came from the transverse plane is one half of a real number, the other half being carried by the pathway through the
+    conjugate, and branches into both ``F+`` and ``F-``.
     """
-    paths, out, readout_idx, excited = [], [], 0, False
+    paths: list = []
+    out: list = []
+    readout_idx, excited = 0, False
     for ev in schedule.events:
         if isinstance(ev, Pulse):
             if not excited:
@@ -179,18 +212,18 @@ def enumerate_pathways(schedule, threshold=1e-2):
                 # ``-i exp(i phi) sin(a)``, so that a phase is a LAB B1 phase and a refocusing pulse 90
                 # degrees from the excitation is the CPMG geometry.
                 a, phi = np.radians(float(ev.flip_deg)), np.radians(float(ev.phase_deg))
-                paths = [p for p in ((0, "F+", -1j * np.exp(1j * phi) * np.sin(a), ()),
-                                     (0, "Z", complex(np.cos(a)), ()))
+                paths = [p for p in ((0, "F+", -1j * np.exp(1j * phi) * np.sin(a), (), False),
+                                     (0, "Z", complex(np.cos(a)), (), True))
                          if abs(p[2]) >= threshold]
                 excited = True
             else:
                 paths = _branch(paths, ev.flip_deg, ev.phase_deg, threshold)
         else:
-            paths = [(k, st, amp, hist + ((st, ev.duration),)) for k, st, amp, hist in paths]
+            paths = [(k, st, amp, hist + ((st, ev.duration),), own) for k, st, amp, hist, own in paths]
             paths = _wind(paths, ev.dk)
             if ev.readout:
-                out.extend(Pathway(eta=amp, intervals=hist, readout_idx=readout_idx)
-                           for k, st, amp, hist in paths if k == 0 and st in ("F+", "F-") and abs(amp) >= threshold)
+                out.extend(Pathway(eta=amp, intervals=hist, readout_idx=readout_idx, final=st)
+                           for k, st, amp, hist, _ in paths if k == 0 and st in ("F+", "F-") and abs(amp) >= threshold)
                 readout_idx += 1
     out.sort(key=lambda p: (p.readout_idx, -abs(p.eta)))
     return out
@@ -859,3 +892,260 @@ def _split_fraction(shift):
     """``f (1 - f)`` for a move of ``shift`` bins, ``f`` its fractional part: the variance a split adds, in ``db^2``."""
     f = shift - np.floor(shift)
     return f * (1.0 - f)
+
+
+# ------------------------------------------------------------------ the steady state, by the shape of its pathways
+_EPS = {"F+": 1, "F-": -1, "Z": 0}
+_LABEL = {1: "F+", -1: "F-", 0: "Z"}
+
+
+def waveform_key(eps):
+    """The waveform two pathways are joined by: ``eps`` (``+1``, ``-1`` or ``0`` per repetition, as
+    :meth:`Pathway.eps_P` with one sample per repetition) as a tuple, with
+
+    * the repetitions along the field before the first and after the last repetition across it taken off (they only
+      change the amplitude), and
+    * ONE overall sign out: the sign is that of the first repetition across the field, which is made ``+1``
+      (``(-1, 0, +1)`` and ``(+1, 0, -1)`` are the same waveform, and have the same power spectrum).
+
+    The repetitions along the field BETWEEN those across it stay: ``(+1, 0, -1)`` and ``(+1, -1)`` are not the same
+    waveform, and neither are ``(+1, 0, -1)`` and ``(+1, 0, 0, -1)``. An empty waveform (none across the field) is ``()``.
+    """
+    w = [int(e) for e in eps]
+    if any(e not in (-1, 0, 1) for e in w):
+        raise ValueError(f"a waveform has the signs -1, 0 and +1 only, got {w!r}")
+    idx = [i for i, e in enumerate(w) if e]
+    if not idx:
+        return ()
+    w = w[idx[0]:idx[-1] + 1]
+    return tuple(-e for e in w) if w[0] < 0 else tuple(w)
+
+
+def waveform_b(eps, q, TR, tau, b_of_one=None):
+    """The b (s/m^2) of the pathway of waveform ``eps`` (``+1`` / ``-1`` / ``0`` per repetition, as
+    :meth:`Pathway.eps_P`, from its first repetition across the field, at order zero, to its readout).
+
+    One repetition collects what :meth:`EPGState._b_over_interval` gives for the order it is spent at, the exponent of
+    :meth:`EPGState.diffuse` and the amount :func:`steady_state_by_b` moves a histogram by: a transverse one the b of the
+    state wound from its order to the next (``F+`` at order ``k`` is ``F_k``, ``F-`` at order ``k`` is ``F_-k``), a stored
+    one the b of its order. The orders are those of the enumeration (:func:`_wind_once`): ``F+`` winds up, ``F-`` down, and
+    ``F-`` at order zero is ``F+`` at order one. With ``b_of_one`` (a gradient that winds nothing itself, as in
+    :func:`steady_state_by_b`) a repetition across the field collects ``b_of_one`` whatever its order and one along the
+    field none. Units as in :func:`steady_state`: ``q`` in rad/m, ``TR`` and ``tau`` in s.
+    """
+    labels = [_LABEL[int(e)] if int(e) in _LABEL else None for e in eps]
+    if None in labels:
+        raise ValueError(f"a waveform has the signs -1, 0 and +1 only, got {list(eps)!r}")
+    n = len(labels) + 1
+    if b_of_one is None:
+        bF, bZ = EPGState(n)._b_over_interval(q, TR, tau)
+    else:
+        b_of_one = _positive_or_zero("b_of_one", b_of_one)
+        bF, bZ = np.full(2 * n + 1, b_of_one), np.zeros(n + 1)
+    k, b = 0, 0.0
+    for st in labels:
+        if st == "Z":
+            b += bZ[k]
+        else:
+            b += bF[n + (k if st == "F+" else -k)]
+        k = _wind_once([(k, st, 1.0, (), False)], 1)[0][0]
+    return float(b)
+
+
+@dataclass(frozen=True, eq=False)
+class ShapePathway:
+    """One waveform of :func:`steady_state_pathways` with all the pathways that have it joined.
+
+    ``amplitude`` is its contribution to the signal of :func:`steady_state` at ``D = 0`` (conjugated where the pathway
+    ends in ``F-``, see :func:`enumerate_pathways`); the amplitudes of all waveforms add up to the signal. ``waveform``
+    is its sign in every repetition from the first across the field to the readout, ``int8`` ``+1`` / ``-1`` / ``0`` as
+    :meth:`Pathway.eps_P` with one sample per repetition (joined by :func:`waveform_key`). ``b`` is its own b
+    (:func:`waveform_b`, s/m^2).
+    """
+    amplitude: complex
+    waveform: np.ndarray
+    b: float
+
+    @property
+    def span(self):
+        """The repetitions from the first across the field to the readout."""
+        return int(len(self.waveform))
+
+    @property
+    def n_across(self):
+        """The repetitions across the field."""
+        return int(np.count_nonzero(self.waveform))
+
+
+@dataclass(frozen=True)
+class SteadyStatePathways:
+    """The pathways of :func:`steady_state_pathways`, largest first, and what they leave out.
+
+    * ``pathways``: the :class:`ShapePathway` kept, by descending ``|amplitude|``; each carries at least ``min_share`` of
+      ``|signal|``.
+    * ``signal``: ``steady_state(..., D=0).signal`` (``n_orders`` orders). ``amplitude_sum`` is the sum over ``pathways``.
+    * ``share``: ``amplitude_sum / signal`` (complex); ``share_magnitude``: the sum of ``|amplitude|`` over ``pathways``
+      as a share of that sum plus ``dropped_magnitude`` (all that was found complete).
+    * ``longest``: the number of repetitions the longest kept pathway spans, from its first across the field to the
+      readout; ``leading`` the amplitude of the stored state before it, the sum over all the time spent along the field
+      (a geometric series, ``(1 - E1) / (1 - cos(flip) E1)``, ``E1 = exp(-TR/T1)``, not cut).
+    * Dropped by the threshold: the complete pathways below ``min_share`` (``dropped_count``, ``dropped_amplitude`` their
+      complex sum, ``dropped_magnitude`` the sum of ``|amplitude|``), and the branches below it that were not followed
+      any further (``unfollowed_count``, ``unfollowed_magnitude``).
+    * Dropped by the number of repetitions across the field: the branches that would pass more than ``2 n``, or could not
+      return to order zero within them (``cut_count``, ``cut_magnitude``).
+    * ``rest``: ``signal - amplitude_sum``, what the returned pathways do not carry, from the engine and not an estimate;
+      ``remainder``: ``rest - dropped_amplitude``, what neither they nor the complete pathways dropped by the threshold
+      account for (the branches not followed and cut: it goes to zero as ``n`` grows and ``min_share`` falls).
+    """
+    pathways: tuple
+    signal: complex
+    n: int
+    min_share: float
+    n_orders: int
+    longest: int
+    leading: complex
+    dropped_count: int
+    dropped_amplitude: complex
+    dropped_magnitude: float
+    unfollowed_count: int
+    unfollowed_magnitude: float
+    cut_count: int
+    cut_magnitude: float
+
+    @property
+    def amplitude_sum(self):
+        return complex(sum(p.amplitude for p in self.pathways))
+
+    @property
+    def share(self):
+        return self.amplitude_sum / self.signal
+
+    @property
+    def share_magnitude(self):
+        kept = float(sum(abs(p.amplitude) for p in self.pathways))
+        found = kept + self.dropped_magnitude
+        return kept / found if found > 0.0 else 1.0
+
+    @property
+    def rest(self):
+        return self.signal - self.amplitude_sum
+
+    @property
+    def remainder(self):
+        return self.rest - self.dropped_amplitude
+
+
+def steady_state_pathways(flip_deg, TR, tau, q, T1, T2, n, min_share=1e-3, phase_deg=0.0, b_of_one=None,
+                          order_tol=1e-10, max_states=2_000_000):
+    """The pathways of the steady state of :func:`steady_state` by the shape of their waveform, largest first.
+
+    The sequence is that of :func:`steady_state` (SI units: ``TR`` and ``tau`` in s, ``q`` in rad/m, ``T1``, ``T2`` in s;
+    ``flip_deg``, ``phase_deg`` as there). A pathway is the history of one contribution to the signal read at order zero
+    at the end of an interval (after the winding and the relaxation, where ``steady_state`` reads), through however many
+    repetitions: in each the state is across the field (``F+``, ``F-``) or along it (``Z``). A repetition winds one order, so a
+    pathway returns to order zero after an even number of repetitions across the field; those that pass at most ``2 n``
+    are returned, each with its amplitude and its waveform, those with equal waveforms joined (:func:`waveform_key`),
+    descending by ``|amplitude|`` down to ``min_share`` of ``|signal|``. Each is a :class:`ShapePathway`, with its own b
+    (:func:`waveform_b`); the result (:class:`SteadyStatePathways`) states the share of the signal they carry, the span of
+    the longest, and what was dropped.
+
+    **Method.** Every pathway starts from magnetisation along the field at order zero: the equilibrium and the recovery
+    of every past repetition, which has since spent ``j`` repetitions along the field before the pulse that first tips
+    it. That store is its own conjugate partner and goes into ``F+`` alone (:func:`enumerate_pathways`), so all
+    pathways begin with ``F+``. The ``j`` run into a geometric series that is summed in closed form, not cut:
+    ``(1 - E1) sum_j (cos(flip) E1)^j = (1 - E1) / (1 - cos(flip) E1)``, which is the ``leading`` amplitude, and a pathway
+    starts at its first repetition across the field (leading repetitions along the field only change its amplitude, and
+    are not in the waveform). From there the branches of one repetition (pulse: :func:`_branch`, winding:
+    :func:`_wind_once`, relaxation: :func:`_relaxation_factors`; the same functions as :func:`enumerate_pathways`) are
+    followed one repetition at a time with branches of the same history joined as they are made, and every branch
+    at order zero across the field is a readout. Repetitions along the field BETWEEN those across it are in the waveform,
+    they lengthen it, and have no closed sum: a branch is followed until its amplitude is below ``min_share`` of
+    ``|signal|`` (a branch never gains amplitude, so what lies beyond is smaller still), and until it passes ``2 n``
+    repetitions across the field or cannot return to order zero within them. What is left out is stated and is
+    the difference to ``steady_state`` (``rest``, ``remainder``).
+
+    **Waveform and b.** ``waveform`` is ``Pathway.eps_P`` with one sample per repetition, ``+1`` for ``F+``, ``-1`` for
+    ``F-``, ``0`` for ``Z``. The b of a waveform is :func:`waveform_b`; with ``b_of_one`` see there.
+
+    ``max_states`` is the most branches held at once: a ``min_share`` or ``n`` too generous for it is refused by name.
+    """
+    flip_deg, TR = _finite("flip_deg", flip_deg), _finite("TR", TR)
+    phase_deg = _finite("phase_deg", phase_deg)
+    min_share = _finite("min_share", min_share)
+    if TR <= 0.0 or not min_share > 0.0:
+        raise ValueError(f"TR and min_share must be positive, got TR={TR!r}, min_share={min_share!r}")
+    if int(n) != n or int(n) < 1:
+        raise ValueError(f"n must be a whole number of at least 1, got {n!r}")
+    n = int(n)
+    for name, T in (("T1", T1), ("T2", T2)):
+        if T is None or not float(T) > 0.0:
+            raise ValueError(f"{name} must be positive, got {T!r}")
+    q, tau = _finite("q", q), _positive_or_zero("tau", tau)
+    max_across = 2 * n
+    ss = steady_state(flip_deg, TR, 0.0, 0.0, 0.0, T1, T2, phase_deg=phase_deg, tol=order_tol)
+    signal = ss.signal
+    cut = min_share * abs(signal)
+    if not cut > 0.0:
+        raise ValueError("the steady state has no signal at D = 0: there is nothing to take a share of")
+    e2, e1, _ = _relaxation_factors(TR, T1, T2)
+    leading = (1.0 - e1) / (1.0 - float(np.cos(np.radians(flip_deg))) * e1)
+
+    groups: defaultdict[tuple, complex] = defaultdict(complex)       # waveform key -> amplitude
+    n_dropped, amp_dropped, mag_dropped = 0, 0.0 + 0.0j, 0.0
+    n_unfollowed, mag_unfollowed = 0, 0.0
+    n_cut, mag_cut = 0, 0.0
+    # a branch is (order, state, amplitude, history, own): the history is the labels of the repetitions so far
+    cur = {(0, "Z", True, ()): complex(leading)}
+    while cur:
+        paths = [(k, st, amp, hist, own) for (k, st, own, hist), amp in cur.items()]
+        nxt: defaultdict[tuple, complex] = defaultdict(complex)
+        for k, st, amp, hist, own in _branch(paths, flip_deg, phase_deg, 0.0):
+            if own and st == "Z":
+                continue                          # the stored state that has not left the field: the closed sum
+            if amp == 0.0:
+                continue
+            across = sum(1 for h in hist if h != "Z") + (st != "Z")
+            lab = hist + (st,)
+            (nk, nst, amp, _, _), = _wind_once([(k, st, amp, (), own)], 1)       # the winding conjugates across order zero
+            amp = amp * (e1 if st == "Z" else e2)
+            if across > max_across or (st == "Z" and across == max_across) or nk > max_across - across:
+                n_cut += 1
+                mag_cut += abs(amp)
+                continue
+            readout = nk == 0 and nst != "Z"
+            if abs(amp) < cut:
+                if readout:
+                    n_dropped += 1
+                    amp_dropped += amp if nst == "F+" else np.conj(amp)
+                    mag_dropped += abs(amp)
+                else:
+                    n_unfollowed += 1
+                    mag_unfollowed += abs(amp)
+                continue
+            if readout:
+                key = waveform_key([_EPS[x] for x in lab])
+                groups[key] += amp if nst == "F+" else np.conj(amp)
+            nkey = (nk, nst, own, lab)
+            nxt[nkey] += amp
+        if len(nxt) > int(max_states):
+            raise ValueError(f"{len(nxt)} branches are held at once, above max_states={max_states}; raise min_share, "
+                             f"lower n or raise max_states")
+        cur = nxt
+
+    kept = sorted(((abs(a) >= cut, a, key) for key, a in groups.items()), key=lambda t: -abs(t[1]))
+    pathways = []
+    for ok, a, key in kept:
+        if not ok:
+            n_dropped += 1
+            amp_dropped += a
+            mag_dropped += abs(a)
+            continue
+        w = np.array(key, np.int8)
+        pathways.append(ShapePathway(complex(a), w, waveform_b(w, q, TR, tau, b_of_one)))
+    return SteadyStatePathways(
+        pathways=tuple(pathways), signal=signal, n=n, min_share=min_share, n_orders=ss.n_orders,
+        longest=max((p.span for p in pathways), default=0), leading=complex(leading),
+        dropped_count=n_dropped, dropped_amplitude=complex(amp_dropped), dropped_magnitude=float(mag_dropped),
+        unfollowed_count=n_unfollowed, unfollowed_magnitude=float(mag_unfollowed),
+        cut_count=n_cut, cut_magnitude=float(mag_cut))
