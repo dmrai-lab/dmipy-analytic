@@ -496,6 +496,17 @@ def _tensor(model):
     return T
 
 
+def _halving_error(changes):
+    """The error left after the last of ``changes``, by the factor at which they are seen to fall: at most second order's 4;
+    the last change itself where there is one only; without limit where they do not fall."""
+    last = changes[-1]
+    if len(changes) < 2 or last == 0.0:
+        return last
+    if last >= changes[-2]:
+        return math.inf
+    return last / (min(changes[-2] / last, 4.0) - 1.0)
+
+
 def homogenised_diffusivity(cell_size, centers, radii, *, tile, tolerance=1e-3, max_levels=4, gap_tiles=2.0, grade=0.35,
                             solver="auto", tol=1e-11):
     """The long-time diffusivity tensor of the water outside a periodic cell of circles, from one elliptic problem per
@@ -512,9 +523,11 @@ def homogenised_diffusivity(cell_size, centers, radii, *, tile, tolerance=1e-3, 
     unit of area, is this times the water fraction ``1 - sum(pi r^2) / L^2``.
 
     The tensor is computed on meshes of ``refine = 1, 2, 4, ...`` (every tile halved each time, as
-    :class:`BlochTorrey2D` does) until the change from the last halving is small enough. The method is second order in
-    the tile, so the change ``d`` from the last halving stands for an error of about ``d / 3`` in the finest tensor: the
-    returned ``error`` is ``max |T_finest - T_previous| / 3``. It is an estimate from a sequence of meshes, not a bound.
+    :class:`BlochTorrey2D` does) until the error stated from the last halving is small enough. A change that falls by a
+    factor ``f`` per halving leaves ``d / (f - 1)`` after the last change ``d``; second order is ``f = 4``. In narrow gaps
+    the coarse meshes fall more slowly, so ``f`` is taken from the last two changes and never above 4 (:func:`_halving_error`),
+    and with one halving only, where ``f`` is unknown, the change itself is stated. It is an estimate from a sequence of
+    meshes, not a bound.
 
     Parameters
     ----------
@@ -554,7 +567,7 @@ def homogenised_diffusivity(cell_size, centers, radii, *, tile, tolerance=1e-3, 
         tensors.append(T)
         if level:
             changes.append(float(np.max(np.abs(T - tensors[-2]))))
-            error = changes[-1] / 3.0
+            error = _halving_error(changes)
             if error <= tolerance:
                 return HomogenisedDiffusivity(T, error, tuple(levels), tuple(nodes), tuple(tensors), tuple(changes))
     raise NotConvergedError(f"the diffusivity tensor did not reach the error {tolerance:g} within {max_levels} levels "

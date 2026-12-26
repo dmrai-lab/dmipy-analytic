@@ -272,7 +272,19 @@ def test_homogenised_diffusivity_of_a_square_array_against_the_multipole_series(
     assert r.error <= tolerance and len(r.levels) >= 2 and r.levels[-1] == 2.0 ** (len(r.levels) - 1)
     assert np.allclose(r.tensor, np.diag([r.tensor[0, 0]] * 2), atol=1e-4)  # a square array is isotropic
     assert abs(r.tensor[0, 0] / ref - 1.0) < tol_rel
-    assert abs(r.tensor[0, 0] - ref) < 4 * max(r.error, 1e-4)               # the stated error is of the size of the miss
+    assert abs(r.tensor[0, 0] - ref) <= r.error                             # the miss lies within the stated error
+
+
+@pytest.mark.parametrize("changes, error", [
+    ([0.03], 0.03),                            # one halving: how fast it falls is unknown
+    ([0.04, 0.01], 0.01 / 3),                  # second order
+    ([0.08, 0.01], 0.01 / 3),                  # a lucky fall by 8 is not believed
+    ([0.02, 0.01], 0.01),                      # first order, as in a gap the mesh does not resolve yet
+    ([0.015, 0.01], 0.02),
+    ([0.01, 0.01], math.inf),                  # no fall, no statement
+])
+def test_the_stated_error_follows_the_fall_of_the_changes(changes, error):
+    assert bt2._halving_error(changes) == pytest.approx(error)
 
 
 def test_homogenised_diffusivity_agrees_with_the_decay_between_two_long_times_on_unequal_circles():
@@ -324,7 +336,7 @@ def test_homogenised_diffusivity_refuses_by_name_when_the_error_is_not_reached()
 def test_homogenised_diffusivity_is_per_unit_of_water_and_its_cg_route_agrees_with_the_direct_one():
     centers, radii = _UNEQUAL
     a = 1e-6
-    kw = dict(tile=0.3 * a, tolerance=5e-3, max_levels=3)
+    kw = dict(tile=0.3 * a, tolerance=5e-3, max_levels=4)
     direct = bt2.homogenised_diffusivity(a, centers, radii, solver="direct", **kw)
     cg = bt2.homogenised_diffusivity(a, centers, radii, solver="cg", **kw)
     assert np.allclose(direct.tensor, cg.tensor, atol=1e-7)
