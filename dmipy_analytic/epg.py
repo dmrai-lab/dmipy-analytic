@@ -90,11 +90,14 @@ class Pathway:
     """One branch that reaches coherence order zero at a readout: its amplitude and its history.
 
     ``intervals`` is ``((state, duration), ...)`` over the windings up to the readout, with ``state`` one of
-    ``'F+'``, ``'F-'`` (transverse) or ``'Z'`` (stored).
+    ``'F+'``, ``'F-'`` (transverse) or ``'Z'`` (stored) DURING that interval. ``final`` is the state AT the readout, after
+    the last winding (``'F+'`` or ``'F-'``; a winding across order zero turns one into the other, so it is not the last
+    label). A pathway that ends in ``'F-'`` carries the conjugate of the observable: see :func:`enumerate_pathways`.
     """
     eta: complex
     intervals: tuple
     readout_idx: int
+    final: str = "F+"
 
     def _lay(self, dt, value):
         segs = [np.full(max(1, int(round(d / float(dt)))), value(st), float) for st, d in self.intervals]
@@ -118,21 +121,29 @@ def _branch(paths, flip_deg, phase_deg, threshold):
     At phase zero this is the rotation about x; a phase ``phi`` carries the three factors ``exp(2i phi)`` on
     the transverse-to-conjugate term and ``exp(+-i phi)`` on the terms that couple to and from the
     longitudinal store.
+
+    A path is ``(k, state, amplitude, history, own)``; ``own`` is true for the stored state that has stayed along the
+    field since equilibrium and is therefore its own conjugate partner (real, at order zero). At order zero ``F+`` and
+    ``F-`` are one hermitian coherence, so a branch out of the store into both counts it twice when the store is its
+    own partner: that one branches into ``F+`` alone. A stored state that came from the transverse plane holds one half
+    of a real number (its partner half is the conjugate, carried by the ``F-`` branch that is read conjugated), and
+    branches into both.
     """
     a, phi = np.radians(float(flip_deg)), np.radians(float(phase_deg))
     c2, s2, sa, ca = np.cos(a / 2) ** 2, np.sin(a / 2) ** 2, np.sin(a), np.cos(a)
     e1, e2 = np.exp(1j * phi), np.exp(2j * phi)
     out = []
-    for k, st, amp, hist in paths:
+    for k, st, amp, hist, own in paths:
         if st == "F+":
-            cand = ((k, "F+", c2 * amp, hist), (k, "F-", np.conj(e2) * s2 * amp, hist),
-                    (k, "Z", -0.5j * sa * np.conj(e1) * amp, hist))
+            cand = ((k, "F+", c2 * amp, hist, False), (k, "F-", np.conj(e2) * s2 * amp, hist, False),
+                    (k, "Z", -0.5j * sa * np.conj(e1) * amp, hist, False))
         elif st == "F-":
-            cand = ((k, "F+", e2 * s2 * amp, hist), (k, "F-", c2 * amp, hist),
-                    (k, "Z", 0.5j * sa * e1 * amp, hist))
+            cand = ((k, "F+", e2 * s2 * amp, hist, False), (k, "F-", c2 * amp, hist, False),
+                    (k, "Z", 0.5j * sa * e1 * amp, hist, False))
         else:
-            cand = ((k, "F+", -1j * sa * e1 * amp, hist), (k, "F-", 1j * sa * np.conj(e1) * amp, hist),
-                    (k, "Z", ca * amp, hist))
+            cand = [(k, "F+", -1j * sa * e1 * amp, hist, False), (k, "Z", ca * amp, hist, own)]
+            if not own:
+                cand.append((k, "F-", 1j * sa * np.conj(e1) * amp, hist, False))
         out.extend(c for c in cand if abs(c[2]) >= threshold)
     return out
 
@@ -141,15 +152,15 @@ def _wind_once(paths, step):
     """One unit winding: transverse orders move by ``step``, the store does not, and an order crossing zero
     becomes its conjugate partner (``F+`` at order 0 wound down is ``F-`` at order 1)."""
     out = []
-    for k, st, amp, hist in paths:
+    for k, st, amp, hist, own in paths:
         if st == "Z":
-            out.append((k, "Z", amp, hist))
+            out.append((k, "Z", amp, hist, own))
         elif st == "F+":
             nk = k + step
-            out.append((nk, "F+", amp, hist) if nk >= 0 else (1, "F-", np.conj(amp), hist))
+            out.append((nk, "F+", amp, hist, own) if nk >= 0 else (1, "F-", np.conj(amp), hist, own))
         else:
             nk = k - step
-            out.append((nk, "F-", amp, hist) if nk >= 0 else (1, "F+", np.conj(amp), hist))
+            out.append((nk, "F-", amp, hist, own) if nk >= 0 else (1, "F+", np.conj(amp), hist, own))
     return out
 
 
@@ -168,6 +179,17 @@ def enumerate_pathways(schedule, threshold=1e-2):
     :class:`Winding`, and collects the transverse coherence at order zero wherever a readout is marked. A
     branch whose amplitude falls below ``threshold`` is dropped, so the cost is bounded by what actually
     contributes. Returns the pathways sorted by readout and then by descending amplitude.
+
+    **How the amplitudes are added.** The observable at a readout, ``EPGState.signal`` there, is
+    ``sum(eta for the pathways that end in 'F+') + conj(sum(eta for those that end in 'F-'))`` (``Pathway.final``), each
+    coherence once. At order zero ``F+`` and ``F-`` are one hermitian coherence and a pathway ending in ``F-`` is carried
+    as the conjugate of its contribution; the plain sum of all ``eta`` is not the signal. With ``threshold=0`` the sum
+    equals the engine to rounding; a positive threshold leaves out the branches below it.
+
+    **Order zero.** A stored state at order zero that has stayed along the field since equilibrium is its own conjugate
+    partner, and a pulse branches it into ``F+`` alone (the first pulse is seeded the same way). A stored state that
+    came from the transverse plane is one half of a real number, the other half being carried by the pathway through the
+    conjugate, and branches into both ``F+`` and ``F-``.
     """
     paths, out, readout_idx, excited = [], [], 0, False
     for ev in schedule.events:
@@ -179,18 +201,18 @@ def enumerate_pathways(schedule, threshold=1e-2):
                 # ``-i exp(i phi) sin(a)``, so that a phase is a LAB B1 phase and a refocusing pulse 90
                 # degrees from the excitation is the CPMG geometry.
                 a, phi = np.radians(float(ev.flip_deg)), np.radians(float(ev.phase_deg))
-                paths = [p for p in ((0, "F+", -1j * np.exp(1j * phi) * np.sin(a), ()),
-                                     (0, "Z", complex(np.cos(a)), ()))
+                paths = [p for p in ((0, "F+", -1j * np.exp(1j * phi) * np.sin(a), (), False),
+                                     (0, "Z", complex(np.cos(a)), (), True))
                          if abs(p[2]) >= threshold]
                 excited = True
             else:
                 paths = _branch(paths, ev.flip_deg, ev.phase_deg, threshold)
         else:
-            paths = [(k, st, amp, hist + ((st, ev.duration),)) for k, st, amp, hist in paths]
+            paths = [(k, st, amp, hist + ((st, ev.duration),), own) for k, st, amp, hist, own in paths]
             paths = _wind(paths, ev.dk)
             if ev.readout:
-                out.extend(Pathway(eta=amp, intervals=hist, readout_idx=readout_idx)
-                           for k, st, amp, hist in paths if k == 0 and st in ("F+", "F-") and abs(amp) >= threshold)
+                out.extend(Pathway(eta=amp, intervals=hist, readout_idx=readout_idx, final=st)
+                           for k, st, amp, hist, _ in paths if k == 0 and st in ("F+", "F-") and abs(amp) >= threshold)
                 readout_idx += 1
     out.sort(key=lambda p: (p.readout_idx, -abs(p.eta)))
     return out

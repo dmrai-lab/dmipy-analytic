@@ -74,18 +74,6 @@ def _b_of_labels(labels, q, tr, tau):
     return b, n_perp
 
 
-def _is_the_partner_twin(labels):
-    """``enumerate_pathways`` lists the step from the store at order zero to the transverse plane twice, as ``F+`` and
-    as its conjugate partner ``F-``, which are one hermitian coherence: the second of them follows a ``Z`` at order
-    zero by an ``F-`` at order zero."""
-    k = 0
-    for i, st in enumerate(labels):
-        if st == "F-" and k == 0 and i > 0 and labels[i - 1] == "Z":
-            return True
-        k = k if st == "Z" else (k + 1 if st == "F+" else (k - 1 if k >= 1 else 1))
-    return False
-
-
 def test_four_repetitions_from_equilibrium_are_the_enumerated_pathways():
     """Every enumerated pathway of four repetitions (without longitudinal relaxation, transverse relaxation by the
     number of repetitions it spends across the field) put at the b it has collected, against the histogram after four
@@ -100,12 +88,10 @@ def test_four_repetitions_from_equilibrium_are_the_enumerated_pathways():
     want = np.zeros(800, complex)
     for p in paths:
         labels = [st for st, _ in p.intervals]
-        if _is_the_partner_twin(labels):
-            continue
         b, n_perp = _b_of_labels(labels, q, tr, tau)
         amp = p.eta * np.exp(-n_perp * tr / t2)
         # F_0 = (F+ at order zero) + conj(F- at order zero)
-        want[int(round(b / db))] += amp if labels[-1] == "F+" else np.conj(amp)
+        want[int(round(b / db))] += amp if p.final == "F+" else np.conj(amp)
     res = epg.steady_state_by_b(flip, tr, tau, q, np.inf, t2, 799 * db, db, phase_deg=phase, repetitions=4)
     assert res.repetitions == 4 and len(res.b) == 800
     np.testing.assert_allclose(res.amplitude, want, rtol=0.0, atol=1e-10)

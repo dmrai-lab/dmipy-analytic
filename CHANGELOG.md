@@ -4,6 +4,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **Fixed: `enumerate_pathways` counted an echo twice** when water that had stayed along the field since equilibrium is
+  tipped again (two pulses of 60 degrees with only a winding between gave 1.5 times the transverse magnetisation of
+  `EPGState`). At order zero `F+` and `F-` are one hermitian coherence, and the stored state that has never been
+  transverse is its own conjugate partner: a pulse now branches it into `F+` alone (as the excitation was already seeded),
+  while a stored state that came from the transverse plane is one half of a real number and branches into both. The
+  signal at a readout is the sum of `eta` over the pathways that end in `F+` plus the conjugate of the sum over those that
+  end in `F-`, which `Pathway.final` now states; with `threshold=0` it equals `EPGState` at every readout (held on random
+  schedules to 1e-12). Echo trains and crushed stimulated echoes are unchanged (every recorded value of the parity lane
+  for them is identical); the schedules with several pulses and little spoiling change, and the recorded call that
+  does is declared in `tests/parity_move/reference/declared_changes.json`.
 - **`epg.steady_state_by_b`: the steady state taken apart by b.** The signal of `steady_state` without diffusion split over
   the b that its pathways have collected (`b`, `amplitude`, so that `sum(amplitude * exp(-b D))` is `steady_state(..., D).signal`
   for every D), without enumerating pathways: every configuration order carries a histogram over b, a repetition moves

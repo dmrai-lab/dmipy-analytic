@@ -104,14 +104,24 @@ def g04_epg(api):
         "splice_140": api.splice_schedule(3, 140.0, ESP=0.01),
         "ste": api.ste_schedule(delta=0.01, TM=0.05),
         "ste_spoiled": api.ste_schedule(60.0, 75.0, 80.0, delta=0.01, TM=0.05, spoil=4),
-        "hand": api.Schedule((api.Pulse(70.0, 20.0), api.Winding(2, 0.004), api.Pulse(130.0, 95.0),
-                              api.Winding(-1, 0.003, readout=True), api.Pulse(45.0), api.Winding(1, 0.002, readout=True))),
     }
     out = {}
     for name, sch in schedules.items():
         out[f"{name}/schedule"] = repr(sch)
         out[f"{name}/pathways"] = _pathways(api.enumerate_pathways(sch), 1e-3)
         out[f"{name}/pathways_all"] = _pathways(api.enumerate_pathways(sch, threshold=1e-12), 5e-4)
+    # Three pulses with windings that leave magnetisation along the field at order zero before a pulse: the pathway
+    # list itself changes with the repair of the branch out of such a state (a path less, the others' amplitudes), so it is
+    # recorded as fixed-shape float arrays by readout (the number of pathways, and the sum of ``eta``, real and imaginary
+    # part), which a declared change can name.
+    hand = api.Schedule((api.Pulse(70.0, 20.0), api.Winding(2, 0.004), api.Pulse(130.0, 95.0),
+                         api.Winding(-1, 0.003, readout=True), api.Pulse(45.0), api.Winding(1, 0.002, readout=True)))
+    out["hand/schedule"] = repr(hand)
+    hand_paths = api.enumerate_pathways(hand, threshold=1e-12)
+    out["hand/count_by_readout"] = np.array([float(sum(p.readout_idx == r for p in hand_paths)) for r in range(2)])
+    out["hand/eta_sum_by_readout"] = np.array([[sum(p.eta for p in hand_paths if p.readout_idx == r).real,
+                                                sum(p.eta for p in hand_paths if p.readout_idx == r).imag]
+                                               for r in range(2)])
     for flips in ((90.0, 90.0, 90.0), (60.0, 75.0, 80.0), (90.0, 0.0, 90.0)):
         out[f"ste_amplitude/{flips!r}"] = api.ste_amplitude(*flips)
     return out

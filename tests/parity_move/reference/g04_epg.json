@@ -1902,185 +1902,24 @@
    "kind": "str",
    "value": "Schedule(events=(Pulse(flip_deg=90.0, phase_deg=0.0), Winding(dk=1, duration=0.03, readout=False), Pulse(flip_deg=180.0, phase_deg=90.0), Winding(dk=1, duration=0.03, readout=True), Winding(dk=1, duration=0.03, readout=False), Pulse(flip_deg=180.0, phase_deg=90.0), Winding(dk=1, duration=0.03, readout=True), Winding(dk=1, duration=0.03, readout=False), Pulse(flip_deg=180.0, phase_deg=90.0), Winding(dk=1, duration=0.03, readout=True)))"
   },
-  "hand/pathways/0/chi_perp": {
+  "hand/count_by_readout": {
    "dtype": "<f8",
    "kind": "array",
    "npz": "a174",
-   "sha256": "86332030d25fa73384e4e59f829016bcda4de54472ff4c844afbd120aa20f37a",
+   "sha256": "0827fd05442d5279a37c60207e21a0e11585427eebdf4b2a0a35ded23a7cd9ed",
    "shape": [
-    9
+    2
    ]
   },
-  "hand/pathways/0/eps_P": {
+  "hand/eta_sum_by_readout": {
    "dtype": "<f8",
    "kind": "array",
    "npz": "a175",
-   "sha256": "271c8a231289d48268098844dc2318fe4d19f35dfb5e2fd7d12982a23954d366",
+   "sha256": "3ea05371d7eb9a506a0d17c02d57422c61230628900315d58a83b746b415ad34",
    "shape": [
-    9
+    2,
+    2
    ]
-  },
-  "hand/pathways/0/eta": {
-   "kind": "complex",
-   "value": "(0.2227822414069301-0.019490920558002094j)"
-  },
-  "hand/pathways/0/intervals": {
-   "kind": "str",
-   "value": "(('Z', 0.004), ('F+', 0.003), ('F-', 0.002))"
-  },
-  "hand/pathways/0/readout_idx": {
-   "kind": "int",
-   "value": 1
-  },
-  "hand/pathways/1/chi_perp": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a176",
-   "sha256": "86332030d25fa73384e4e59f829016bcda4de54472ff4c844afbd120aa20f37a",
-   "shape": [
-    9
-   ]
-  },
-  "hand/pathways/1/eps_P": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a177",
-   "sha256": "b7dc8bccf24df883efaff9a26360f5d462bfc82032a99ce7e8128e524cb4f142",
-   "shape": [
-    9
-   ]
-  },
-  "hand/pathways/1/eta": {
-   "kind": "complex",
-   "value": "(0.2227822414069301-0.019490920558002094j)"
-  },
-  "hand/pathways/1/intervals": {
-   "kind": "str",
-   "value": "(('Z', 0.004), ('F-', 0.003), ('F-', 0.002))"
-  },
-  "hand/pathways/1/readout_idx": {
-   "kind": "int",
-   "value": 1
-  },
-  "hand/pathways/2/chi_perp": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a178",
-   "sha256": "19088d37e44fec2ac250d3cc3ba2102f084acde81a46ade67312433a0a6af3e2",
-   "shape": [
-    9
-   ]
-  },
-  "hand/pathways/2/eps_P": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a179",
-   "sha256": "304e0c8b8a95bd3f8d708a0aaf56575a14a5f2b692e6e3fb7635d99f1e485d42",
-   "shape": [
-    9
-   ]
-  },
-  "hand/pathways/2/eta": {
-   "kind": "complex",
-   "value": "(0.00840646368209352-0.02309656914401731j)"
-  },
-  "hand/pathways/2/intervals": {
-   "kind": "str",
-   "value": "(('F+', 0.004), ('F+', 0.003), ('F-', 0.002))"
-  },
-  "hand/pathways/2/readout_idx": {
-   "kind": "int",
-   "value": 1
-  },
-  "hand/pathways_all/0/chi_perp": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a180",
-   "sha256": "1e5c8b5ecabfd965680a4a26c10f3db9fa3459974af68f50274df3263434c410",
-   "shape": [
-    18
-   ]
-  },
-  "hand/pathways_all/0/eps_P": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a181",
-   "sha256": "fdb86cb8af5069bca226849a029c3f76ffaafde64a0151301bad943ee344daf0",
-   "shape": [
-    18
-   ]
-  },
-  "hand/pathways_all/0/eta": {
-   "kind": "complex",
-   "value": "(0.2227822414069301-0.019490920558002094j)"
-  },
-  "hand/pathways_all/0/intervals": {
-   "kind": "str",
-   "value": "(('Z', 0.004), ('F+', 0.003), ('F-', 0.002))"
-  },
-  "hand/pathways_all/0/readout_idx": {
-   "kind": "int",
-   "value": 1
-  },
-  "hand/pathways_all/1/chi_perp": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a182",
-   "sha256": "1e5c8b5ecabfd965680a4a26c10f3db9fa3459974af68f50274df3263434c410",
-   "shape": [
-    18
-   ]
-  },
-  "hand/pathways_all/1/eps_P": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a183",
-   "sha256": "7173026df7b61fbf6f84b1de5566af49fa8ff9260ab6b3e18fe7694e32ed6ec9",
-   "shape": [
-    18
-   ]
-  },
-  "hand/pathways_all/1/eta": {
-   "kind": "complex",
-   "value": "(0.2227822414069301-0.019490920558002094j)"
-  },
-  "hand/pathways_all/1/intervals": {
-   "kind": "str",
-   "value": "(('Z', 0.004), ('F-', 0.003), ('F-', 0.002))"
-  },
-  "hand/pathways_all/1/readout_idx": {
-   "kind": "int",
-   "value": 1
-  },
-  "hand/pathways_all/2/chi_perp": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a184",
-   "sha256": "cf513729d8fd301a77f58f32798ce40e796ddcb622654fb3a5bd353bc0112f43",
-   "shape": [
-    18
-   ]
-  },
-  "hand/pathways_all/2/eps_P": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a185",
-   "sha256": "e05afef35b8f8428a76667288a368c0b2687617f6036502d882d4a8641fa3675",
-   "shape": [
-    18
-   ]
-  },
-  "hand/pathways_all/2/eta": {
-   "kind": "complex",
-   "value": "(0.00840646368209352-0.02309656914401731j)"
-  },
-  "hand/pathways_all/2/intervals": {
-   "kind": "str",
-   "value": "(('F+', 0.004), ('F+', 0.003), ('F-', 0.002))"
-  },
-  "hand/pathways_all/2/readout_idx": {
-   "kind": "int",
-   "value": 1
   },
   "hand/schedule": {
    "kind": "str",
@@ -2831,6 +2670,6 @@
    "value": "Schedule(events=(Pulse(flip_deg=60.0, phase_deg=0.0), Winding(dk=1, duration=0.01, readout=False), Pulse(flip_deg=75.0, phase_deg=0.0), Winding(dk=4, duration=0.05, readout=False), Pulse(flip_deg=80.0, phase_deg=0.0), Winding(dk=1, duration=0.01, readout=True)))"
   }
  },
- "seconds": 0.055572533019585535,
+ "seconds": 0.030856965109705925,
  "status": "ok"
 }
