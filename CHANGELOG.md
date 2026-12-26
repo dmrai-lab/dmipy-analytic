@@ -4,6 +4,21 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **`epg.steady_state_by_b`: the steady state taken apart by b.** The signal of `steady_state` without diffusion split over
+  the b that its pathways have collected (`b`, `amplitude`, so that `sum(amplitude * exp(-b D))` is `steady_state(..., D).signal`
+  for every D), without enumerating pathways: every configuration order carries a histogram over b, a repetition moves
+  that of `F_k` by its transverse b and that of `Z_k` by its longitudinal b (the exponents `EPGState.diffuse` uses, now one
+  method, `_b_over_interval`, and relaxation one function, `_relaxation_factors`, shared by `relax`), the pulse mixes the
+  histograms as it mixes numbers, and recovery enters at b = 0. A move by a b that is no multiple of the bin is split
+  between the two bins around it, which keeps the amplitude and the first moment of b; the result states the second-order
+  error that adds to `exp(-b D)` (`split_variance`, `bin_error`). What lies beyond `b_max` is returned (`beyond`, and
+  `amplitude.sum() + beyond` is the signal at D = 0). The repetitions run until the change of the whole histogram over one
+  is at most `tol` (stated with the number of repetitions; refused by name when not reached in `max_repetitions`), the
+  orders are those `steady_state` takes at D = 0, and `b_of_one` gives a gradient that winds nothing itself (oscillating)
+  its b per repetition across the field. Held against `steady_state` (flips 20, 90, 160 degrees, D from 0 to 1 um2/ms),
+  against `enumerate_pathways` for four repetitions, against the stimulated echoes alone, against the derivative with
+  respect to D at 0, and against a solved repetition that does not diffuse in its winding. The pathways by their waveform
+  (the second half of the request) are not in this change.
 - **`MatrixPore.steady_state` and `MatrixPore.periods`: the steady state of diffusion-weighted SSFP for water in a
   closed pore** (plane, cylinder, sphere). The configuration states' factor for diffusion is Gaussian and does not
   hold for water that cannot leave; here the pore's modes carry `M+`, its conjugate partner and `Mz`, the pulse
