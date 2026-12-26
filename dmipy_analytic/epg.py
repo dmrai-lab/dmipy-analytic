@@ -47,6 +47,7 @@ J. Magn. Reson. 78:397-407.
 """
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 
 import numpy as np
@@ -141,12 +142,13 @@ def _branch(paths, flip_deg, phase_deg, threshold):
     e1, e2 = np.exp(1j * phi), np.exp(2j * phi)
     out = []
     for k, st, amp, hist, own in paths:
+        cand: list = []
         if st == "F+":
-            cand = ((k, "F+", c2 * amp, hist, False), (k, "F-", np.conj(e2) * s2 * amp, hist, False),
-                    (k, "Z", -0.5j * sa * np.conj(e1) * amp, hist, False))
+            cand = [(k, "F+", c2 * amp, hist, False), (k, "F-", np.conj(e2) * s2 * amp, hist, False),
+                    (k, "Z", -0.5j * sa * np.conj(e1) * amp, hist, False)]
         elif st == "F-":
-            cand = ((k, "F+", e2 * s2 * amp, hist, False), (k, "F-", c2 * amp, hist, False),
-                    (k, "Z", 0.5j * sa * e1 * amp, hist, False))
+            cand = [(k, "F+", e2 * s2 * amp, hist, False), (k, "F-", c2 * amp, hist, False),
+                    (k, "Z", 0.5j * sa * e1 * amp, hist, False)]
         else:
             cand = [(k, "F+", -1j * sa * e1 * amp, hist, False), (k, "Z", ca * amp, hist, own)]
             if not own:
@@ -198,7 +200,9 @@ def enumerate_pathways(schedule, threshold=1e-2):
     came from the transverse plane is one half of a real number, the other half being carried by the pathway through the
     conjugate, and branches into both ``F+`` and ``F-``.
     """
-    paths, out, readout_idx, excited = [], [], 0, False
+    paths: list = []
+    out: list = []
+    readout_idx, excited = 0, False
     for ev in schedule.events:
         if isinstance(ev, Pulse):
             if not excited:
@@ -1058,7 +1062,7 @@ def steady_state_pathways(flip_deg, TR, tau, q, T1, T2, n, min_share=1e-3, phase
     at order zero across the field is a readout. Repetitions along the field BETWEEN those across it are in the waveform,
     they lengthen it, and have no closed sum: a branch is followed until its amplitude is below ``min_share`` of
     ``|signal|`` (a branch never gains amplitude, so what lies beyond is smaller still), and until it passes ``2 n``
-    repetitions across the field or can no longer return to order zero within them. What is left out is stated and is
+    repetitions across the field or cannot return to order zero within them. What is left out is stated and is
     the difference to ``steady_state`` (``rest``, ``remainder``).
 
     **Waveform and b.** ``waveform`` is ``Pathway.eps_P`` with one sample per repetition, ``+1`` for ``F+``, ``-1`` for
@@ -1087,15 +1091,15 @@ def steady_state_pathways(flip_deg, TR, tau, q, T1, T2, n, min_share=1e-3, phase
     e2, e1, _ = _relaxation_factors(TR, T1, T2)
     leading = (1.0 - e1) / (1.0 - float(np.cos(np.radians(flip_deg))) * e1)
 
-    groups = {}                                   # waveform key -> complex amplitude
-    dropped = [0, 0.0 + 0.0j, 0.0]
-    unfollowed = [0, 0.0]
-    cut_n = [0, 0.0]
+    groups: defaultdict[tuple, complex] = defaultdict(complex)       # waveform key -> amplitude
+    n_dropped, amp_dropped, mag_dropped = 0, 0.0 + 0.0j, 0.0
+    n_unfollowed, mag_unfollowed = 0, 0.0
+    n_cut, mag_cut = 0, 0.0
     # a branch is (order, state, amplitude, history, own): the history is the labels of the repetitions so far
     cur = {(0, "Z", True, ()): complex(leading)}
     while cur:
         paths = [(k, st, amp, hist, own) for (k, st, own, hist), amp in cur.items()]
-        nxt = {}
+        nxt: defaultdict[tuple, complex] = defaultdict(complex)
         for k, st, amp, hist, own in _branch(paths, flip_deg, phase_deg, 0.0):
             if own and st == "Z":
                 continue                          # the stored state that has not left the field: the closed sum
@@ -1106,24 +1110,24 @@ def steady_state_pathways(flip_deg, TR, tau, q, T1, T2, n, min_share=1e-3, phase
             (nk, nst, amp, _, _), = _wind_once([(k, st, amp, (), own)], 1)       # the winding conjugates across order zero
             amp = amp * (e1 if st == "Z" else e2)
             if across > max_across or (st == "Z" and across == max_across) or nk > max_across - across:
-                cut_n[0] += 1
-                cut_n[1] += abs(amp)
+                n_cut += 1
+                mag_cut += abs(amp)
                 continue
             readout = nk == 0 and nst != "Z"
             if abs(amp) < cut:
                 if readout:
-                    dropped[0] += 1
-                    dropped[1] += amp if nst == "F+" else np.conj(amp)
-                    dropped[2] += abs(amp)
+                    n_dropped += 1
+                    amp_dropped += amp if nst == "F+" else np.conj(amp)
+                    mag_dropped += abs(amp)
                 else:
-                    unfollowed[0] += 1
-                    unfollowed[1] += abs(amp)
+                    n_unfollowed += 1
+                    mag_unfollowed += abs(amp)
                 continue
             if readout:
                 key = waveform_key([_EPS[x] for x in lab])
-                groups[key] = groups.get(key, 0.0) + (amp if nst == "F+" else np.conj(amp))
+                groups[key] += amp if nst == "F+" else np.conj(amp)
             nkey = (nk, nst, own, lab)
-            nxt[nkey] = nxt.get(nkey, 0.0) + amp
+            nxt[nkey] += amp
         if len(nxt) > int(max_states):
             raise ValueError(f"{len(nxt)} branches are held at once, above max_states={max_states}; raise min_share, "
                              f"lower n or raise max_states")
@@ -1133,15 +1137,15 @@ def steady_state_pathways(flip_deg, TR, tau, q, T1, T2, n, min_share=1e-3, phase
     pathways = []
     for ok, a, key in kept:
         if not ok:
-            dropped[0] += 1
-            dropped[1] += a
-            dropped[2] += abs(a)
+            n_dropped += 1
+            amp_dropped += a
+            mag_dropped += abs(a)
             continue
         w = np.array(key, np.int8)
         pathways.append(ShapePathway(complex(a), w, waveform_b(w, q, TR, tau, b_of_one)))
     return SteadyStatePathways(
         pathways=tuple(pathways), signal=signal, n=n, min_share=min_share, n_orders=ss.n_orders,
         longest=max((p.span for p in pathways), default=0), leading=complex(leading),
-        dropped_count=int(dropped[0]), dropped_amplitude=complex(dropped[1]), dropped_magnitude=float(dropped[2]),
-        unfollowed_count=int(unfollowed[0]), unfollowed_magnitude=float(unfollowed[1]),
-        cut_count=int(cut_n[0]), cut_magnitude=float(cut_n[1]))
+        dropped_count=n_dropped, dropped_amplitude=complex(amp_dropped), dropped_magnitude=float(mag_dropped),
+        unfollowed_count=n_unfollowed, unfollowed_magnitude=float(mag_unfollowed),
+        cut_count=n_cut, cut_magnitude=float(mag_cut))
