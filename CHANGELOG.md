@@ -10,6 +10,10 @@ the project follows [Semantic Versioning](https://semver.org/).
   circles, inside them or both kept apart; finite and instantaneous pulses, any waveform of constant pieces. Second order
   in the tile and in the step; held against free water, the closed cylinder (matrix method) and the long-time diffusivity
   of a square array (Rayleigh multipole series, Perrins et al. 1979), with a planted wrong wall condition caught.
+- **`cell_mesh`: one circle in a roomy cell meshes.** The periodic images used for the triangulation now reach past the largest
+  empty disc among the nodes (they were capped at three radii), so a circle with no node around it, as the inside water of a
+  single pore in a wide cell, closes: `region="inside"` with one circle of radius 2 um in a cell of 12 or 20 um no longer fails
+  with 'the triangulation has 1 regions, not 2'. The solver's answer is an estimate from a sequence of meshes, not a closed form.
 - **`epg.steady_state_pathways`: the pathways of the steady state by the shape of their waveform.** The pathways that pass at
   most `2 n` repetitions across the field and any number along it, each with its amplitude in the steady state (its
   contribution to the signal of `steady_state` at D = 0, conjugated where it ends in `F-`) and its waveform (the sign of the

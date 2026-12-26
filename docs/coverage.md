@@ -98,7 +98,9 @@ order in the tile and in the step (`refine` divides every tile). Held against:
 
 | case | test | result |
 |---|---|---|
-| free water, finite and instantaneous pulses | `tests/test_bloch_torrey_2d.py::test_free_water_is_exp_minus_D_int_q2_for_finite_and_instantaneous_pulses` | exact; step error falls fourfold |
+| free water, finite and instantaneous pulses | `tests/test_bloch_torrey_2d.py::test_free_water_is_exp_minus_D_int_q2_for_finite_and_instantaneous_pulses` | agrees with the closed form `exp(-D int q^2)` to the step's own error, which falls fourfold |
 | closed cylinder (inside water, finite pulses), matrix method | `::test_closed_cylinder_error_falls_fourfold_when_tiles_and_steps_are_halved` (and the tiles-alone and steps-alone twins) | error falls fourfold per halving |
 | square array, long-time diffusivity of the outside water (Rayleigh multipole series, Perrins et al. 1979), loose and gap = 0.03 R | `::test_square_array_long_time_diffusivity_against_the_multipole_series` | within the stated tolerances |
+| one circle of radius 2 um inside, in cells of 12 and 20 um against the 6 um one, at tiles of 0.15 to 0.5 um | `::test_one_circle_inside_meshes_in_a_roomy_cell_and_gives_the_signal_of_the_snug_one` | meshes; the signal is the snug cell's to a fraction of the tile's own error, and the closed cylinder's |
+| a lone small circle in a large cell, outside water | `::test_a_lone_small_circle_in_a_large_cell_meshes_outside_and_conserves_its_water` | meshes; the water is tiled up to the tile and its area adds up |
 | a wrong wall condition | `::test_a_wrong_wall_condition_is_caught_by_the_cylinder_comparison` | caught |

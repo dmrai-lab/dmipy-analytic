@@ -14,7 +14,8 @@ circumcentre gets that circumcentre as a new node (a maximal set per round, neve
 new node, nor than half the wall spacing to a wall). The size wanted is ``min(tile, min_p (spacing(p) + grade |x - p|))
 / refine`` over the wall nodes ``p``: the tiles grow with ``grade`` from the narrowest gap to ``tile`` far from any gap.
 (3) The cell is periodic: the nodes live in ``[0, L)^2`` and the triangulation is taken of them and their images within a
-margin; a triangle is kept when its centroid is in the cell, and its nodes are identified with their owners. The
+margin (at least a few tiles, and widened to twice the largest empty disc among the nodes, so that a lone circle in
+a roomy cell, with no node in the void around it, is triangulated as it would be alone); a triangle is kept when its centroid is in the cell, and its nodes are identified with their owners. The
 triangulation of the torus has ``2 n_nodes`` triangles. (4) A triangle's region (water outside every circle, or inside
 circle ``j``) comes from the connected components of the triangles across edges that are not wall chords, so a triangle
 is never classed by a centroid test near a wall; a wall chord that the triangulation does not hold is split and the
@@ -160,10 +161,26 @@ def _padded(points, L, margin):
     return np.concatenate(out), np.concatenate(own), np.concatenate(sh)
 
 
+def _emptiness_margin(points, L, margin):
+    """``margin`` widened to follow the emptiness: the periodic images must reach past the largest empty disc among
+    ``points`` (a circle's wall alone, in a cell that is mostly void, leaves triangles as wide as the void). The
+    largest distance from a point of a lattice over the cell to the nearest node, plus the lattice step, bounds the
+    radius of an empty disc; twice that is kept, and never more than two cells."""
+    from scipy.spatial import cKDTree
+    n = int(min(96, max(16, np.ceil(L / max(margin, 1e-9)) * 8)))
+    step = L / n
+    g = (np.arange(n) + 0.5) * step
+    gx, gy = np.meshgrid(g, g)
+    tree = cKDTree(np.mod(points, L), boxsize=L)
+    d, _ = tree.query(np.stack([gx.ravel(), gy.ravel()], 1), k=1)
+    return float(min(max(margin, 2.0 * (d.max() + step)), 2.0 * L))
+
+
 def _triangulate(points, L, margin):
     """The periodic Delaunay triangulation: triangles with their centroid in the cell, as owner indices, the lattice
     shift of every vertex relative to its owner, and the circumcentres."""
     from scipy.spatial import Delaunay
+    margin = _emptiness_margin(points, L, margin)
     # a fixed tiny displacement of the owners (the images move with them) breaks the exact ties of a symmetric cell
     # (four co-circular nodes) the same way in every image; the mesh keeps the undisplaced coordinates
     jitter = np.random.default_rng(7).uniform(-1.0, 1.0, points.shape) * 1e-9 * L

@@ -137,6 +137,45 @@ def test_closed_cylinder_error_falls_fourfold_when_the_steps_alone_are_halved():
     assert 3.0 < d2 / d3 < 6.0
 
 
+# ----- one circle in a roomy cell -------------------------------------------------------------------------------------
+_ROOMY_TILES = (0.15e-6, 0.25e-6, 0.35e-6, 0.5e-6)
+
+
+def _roomy_signal(L, tile, region="inside", R=2e-6):
+    G = np.concatenate([np.ones(10), np.zeros(20), -np.ones(10)]) * 0.3
+    m = BlochTorrey2D(L, [[L / 2, L / 2]], [R], D, region=region, tile=tile)
+    return abs(m.signal(G, 0.5e-3, (1.0, 0.0))), matrix_restricted_signal("cylinder", G, 0.5e-3, D, 2 * R)
+
+
+@pytest.mark.parametrize("tile", _ROOMY_TILES)
+@pytest.mark.parametrize("L", (12e-6, 20e-6))
+def test_one_circle_inside_meshes_in_a_roomy_cell_and_gives_the_signal_of_the_snug_one(L, tile):
+    snug, exact = _roomy_signal(6e-6, tile)
+    roomy, _ = _roomy_signal(L, tile)
+    tile_error = abs(snug - exact)                                    # the tile's own error against the closed cylinder
+    # the water inside does not know the cell: the signals differ by a small part of the tile's own error (the interior
+    # nodes sit on a lattice over the cell, so the two meshes are not the same one)
+    assert abs(roomy - snug) < 0.2 * tile_error
+    assert abs(roomy - exact) < 1.2e-2 and abs(roomy - exact) < 1.2 * tile_error     # and is the closed cylinder's
+
+
+@pytest.mark.parametrize("L", (6e-6, 20e-6))
+def test_a_lone_small_circle_in_a_large_cell_meshes_outside_and_conserves_its_water(L):
+    R = 0.5e-6
+    m = build_cell_mesh(L, [[L / 2, L / 2]], [R], region="outside", tile=0.3e-6)
+    A = m.areas()
+    assert A.min() > 0 and A.sum() == pytest.approx(L * L, rel=1e-12)
+    assert len(m.triangles) == 2 * m.n_nodes
+    assert set(np.unique(m.region)) == {-1, 0}
+    assert A[m.region == 0].sum() == pytest.approx(math.pi * R * R, rel=2e-2)
+    t = m.triangle_coordinates()[m.region == -1]                      # the water outside is tiled up to the tile, far out
+    edge = np.max(np.hypot(*(t - np.roll(t, 1, axis=1)).transpose(2, 0, 1)))
+    assert edge < 2 * 0.3e-6
+    G = np.concatenate([np.ones(4), np.zeros(4), -np.ones(4)]) * 0.3
+    sig = BlochTorrey2D(L, [[L / 2, L / 2]], [R], D, region="outside", tile=0.3e-6, mesh=m).signal(G, 0.5e-3)
+    assert 0.0 < abs(sig) <= 1.0
+
+
 # ----- the long-time diffusivity of a square array (Perrins et al. 1979) ----------------------------------------------
 def _square_array_diffusivity(R_over_a, refine, tile_over_a=0.1):
     a = 1e-6
