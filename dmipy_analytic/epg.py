@@ -40,7 +40,8 @@ from dataclasses import dataclass
 import numpy as np
 
 __all__ = ["Pulse", "Winding", "Schedule", "Pathway", "enumerate_pathways", "splice_schedule", "cpmg_schedule",
-           "ste_schedule", "ste_amplitude", "rf_operator", "EPGState", "split_by_gate", "train_weights"]
+           "ste_schedule", "ste_amplitude", "rf_operator", "EPGState", "split_by_gate", "train_weights", "SteadyState",
+           "steady_state"]
 
 
 @dataclass(frozen=True)
@@ -285,6 +286,20 @@ def rf_operator(flip_deg, phase_deg=0.0):
     ], dtype=np.complex128)
 
 
+def _finite(name, x):
+    x = float(x)
+    if not np.isfinite(x):
+        raise ValueError(f"{name} must be finite, got {x!r}")
+    return x
+
+
+def _positive_or_zero(name, x):
+    x = _finite(name, x)
+    if x < 0.0:
+        raise ValueError(f"{name} must not be negative, got {x!r}")
+    return x
+
+
 class EPGState:
     """The configuration states of a spin ensemble: ``F`` over coherence orders ``-N..N`` and ``Z`` over
     ``0..N``.
@@ -354,6 +369,88 @@ class EPGState:
         """
         if dw:
             self.F *= np.exp(1j * float(dw) * float(dt))
+        return self
+
+    # ---------------------------------------------------------------- diffusion and motion in an interval
+    def _orders_in_interval(self, dt, tau):
+        """The ONE reading of an interval, shared by :meth:`diffuse` and :meth:`move`.
+
+        Returns ``(kF, m1F, m2F, kZ, m1Z, m2Z)``: the orders of ``F`` (``-n..n``) and of ``Z`` (``0..n``), and for
+        each the time integrals of the instantaneous coherence order ``k(t)`` over the interval of length
+        ``dt`` (seconds), ``m1 = int k dt`` and ``m2 = int k^2 dt``. A pattern of order ``k(t)`` and wavenumber
+        ``k(t) q`` loses ``exp(-D q^2 m2)`` to diffusion and gains ``exp(-i q v m1)`` from a speed ``v``.
+
+        * A stored state (``Z``) stays at order ``k``: ``m1 = k dt``, ``m2 = k^2 dt``.
+        * Without a gradient (``tau`` is ``None``) a transverse state also stays at ``k``.
+        * With a constant gradient of length ``tau`` at the start of the interval a transverse state is wound
+          from ``k`` to ``k + 1`` (the winding itself is :meth:`shift`, applied by the caller AFTER the
+          factors, which therefore take the orders BEFORE the winding) and is then left alone at ``k + 1``::
+
+              m1 = (k + 1/2) tau + (k + 1) (dt - tau)
+              m2 = (k^2 + k + 1/3) tau + (k + 1)^2 (dt - tau)
+
+          ``k^2 + k + 1/3`` is the mean of ``(k + s)^2`` over the ramp ``s`` in 0..1 and ``k + 1/2`` that of
+          ``k + s``; ``k`` is signed, so a state wound the other way goes by the same line.
+        """
+        dt = _positive_or_zero("dt", dt)
+        n = self.n
+        kF = np.arange(-n, n + 1, dtype=float)
+        kZ = np.arange(0, n + 1, dtype=float)
+        if tau is None:
+            m1F, m2F = kF * dt, kF * kF * dt
+        else:
+            tau = _positive_or_zero("tau", tau)
+            if tau > dt:
+                raise ValueError(f"tau ({tau!r} s) is longer than dt ({dt!r} s): the gradient lies inside the interval")
+            m1F = (kF + 0.5) * tau + (kF + 1.0) * (dt - tau)
+            m2F = (kF * kF + kF + 1.0 / 3.0) * tau + (kF + 1.0) ** 2 * (dt - tau)
+        return kF, m1F, m2F, kZ, kZ * dt, kZ * kZ * dt
+
+    def diffuse(self, D, q, dt, tau=None):
+        """Free Gaussian diffusion over one interval: every state is multiplied by ``exp(-D q^2 m2)``.
+
+        Units SI: ``D`` in m^2/s, ``q`` in rad/m (the wavenumber of coherence order 1, i.e. gamma times the
+        gradient area that winds one order), ``dt`` and ``tau`` in s. ``tau`` is the length of a constant
+        gradient at the start of the interval that winds the transverse states by one order (the caller
+        then applies ``shift(1)``); ``None`` means no gradient. A stored state of order ``k`` decays by
+        ``exp(-D q^2 k^2 dt)``; a transverse state wound from ``k`` to ``k + 1`` by
+        ``exp(-D q^2 [(k^2 + k + 1/3) tau + (k + 1)^2 (dt - tau)])``. Call it with the orders BEFORE the
+        winding; it commutes with :meth:`move`, :meth:`relax` and :meth:`off_resonance`.
+
+        Source: the attenuation of a pattern of wavenumber ``k(t) q`` is ``exp(-D q^2 int k(t)^2 dt)``, the
+        b-value of the instantaneous wavenumber (Torrey 1956, Phys. Rev. 104:563, the diffusion term of the
+        Bloch equations; Kaiser, Bartholdi & Ernst 1974, J. Chem. Phys. 60:2966, for the extended phase
+        graph form), with the ramp averaged exactly as above.
+        """
+        D = _positive_or_zero("D", D)
+        q = _finite("q", q)
+        _, _, m2F, _, _, m2Z = self._orders_in_interval(dt, tau)
+        self.F *= np.exp(-D * q * q * m2F)
+        self.Z *= np.exp(-D * q * q * m2Z)
+        return self
+
+    def move(self, v, q, dt, tau=None):
+        """Motion of the whole ensemble at a constant speed ``v`` along the gradient over one interval.
+
+        Units SI: ``v`` in m/s, ``q`` in rad/m, ``dt`` and ``tau`` in s; the interval is read as in
+        :meth:`diffuse`. **Sign:** a magnetisation pattern of order ``k`` that is displaced by ``d`` along
+        the gradient gains ``exp(-i k q d)``, so a state is multiplied by ``exp(-i q v m1)`` with
+        ``m1 = int k dt`` (a stored state of order ``k``: ``exp(-i q v k dt)``; a transverse state wound
+        from ``k`` to ``k + 1`` over ``tau``: ``exp(-i q v [(k + 1/2) tau + (k + 1)(dt - tau)])``). ``F_k``
+        is the component of the transverse magnetisation ``Mx + i My`` proportional to ``exp(+i k q z)``,
+        and positive ``v`` moves along +z, the direction of increasing phase of a +1 winding. ``v = 0``
+        leaves the state unchanged to the last digit. ``Z`` of order ``k`` and ``F`` of order ``-k`` are
+        conjugate partners and get conjugate factors, so the pairing the pulse relies on is kept.
+
+        Source: Tendler et al. (2026) Magn. Reson. Med., doi:10.1002/mrm.70315 (Eq. 2 of the preprint,
+        doi:10.1101/2025.08.19.670858); the shift theorem of the Fourier transform.
+        """
+        v = _finite("v", v)
+        q = _finite("q", q)
+        _, m1F, _, _, m1Z, _ = self._orders_in_interval(dt, tau)
+        if v != 0.0:
+            self.F *= np.exp(-1j * q * v * m1F)
+            self.Z *= np.exp(-1j * q * v * m1Z)
         return self
 
     def relax(self, dt, T1=None, T2=None):
@@ -438,3 +535,105 @@ def train_weights(prep_events, train_events, n_orders, gradient_on, readouts, dw
                 amps.append(s.signal)
         out[gate] = np.asarray(amps, np.complex128)
     return out
+
+
+# ------------------------------------------------------------------ the steady state, solved
+@dataclass(frozen=True)
+class SteadyState:
+    """The periodic steady state of :func:`steady_state`, with the truncation it was solved at.
+
+    ``state`` is the state at the END of the repetition (after the interval, before the next pulse);
+    ``signal`` its order-zero transverse magnetisation. ``truncation`` is the largest amplitude at the highest
+    order (``|F_{+-n}|``, ``|Z_n|``) over the largest transverse amplitude, the share the finite number of
+    orders ``n_orders`` could still be hiding; it is at most ``tol``.
+    """
+    state: EPGState
+    n_orders: int
+    truncation: float
+    tol: float
+
+    @property
+    def signal(self):
+        return self.state.signal
+
+
+def _real_vector(st):
+    return np.concatenate([st.F.real, st.F.imag, st.Z.real, st.Z.imag])
+
+
+def _from_real_vector(x, n):
+    nf, nz = 2 * n + 1, n + 1
+    st = EPGState(n)
+    st.F = x[:nf] + 1j * x[nf:2 * nf]
+    st.Z = x[2 * nf:2 * nf + nz] + 1j * x[2 * nf + nz:]
+    return st
+
+
+def _truncation(st):
+    n = st.n
+    top = max(abs(st.F[0]), abs(st.F[-1]), abs(st.Z[n]))
+    scale = np.abs(st.F).max()
+    return float(top / scale) if scale > 0.0 else 0.0
+
+
+def _solve_at(n, repeat):
+    """Solve ``x = repeat(x)`` for the affine, real-linear map ``repeat`` over ``n`` orders.
+
+    The pulse mixes ``F_k`` with the conjugate of ``F_{-k}``, so the map is linear over the REALS and not
+    over the complex numbers: the unknowns are the real and imaginary parts, ``x -> A x + b``, and the fixed
+    point is ``(I - A) x = b``. ``A`` is built column by column from ``repeat`` itself, so there is no second
+    copy of the pulse, winding or relaxation arithmetic.
+    """
+    size = 2 * (2 * n + 1) + 2 * (n + 1)
+    zero = np.zeros(size)
+    b = _real_vector(repeat(_from_real_vector(zero, n)))
+    A = np.empty((size, size))
+    for j in range(size):
+        e = zero.copy()
+        e[j] = 1.0
+        A[:, j] = _real_vector(repeat(_from_real_vector(e, n))) - b
+    x = np.linalg.solve(np.eye(size) - A, b)
+    return _from_real_vector(x, n)
+
+
+def steady_state(flip_deg, TR, tau, q, D, T1, T2, v=None, phase_deg=0.0, n_orders=None, tol=1e-6,
+                 max_orders=1024):
+    """The periodic steady state of ``pulse -> interval`` repeated, SOLVED from the linear map over one TR.
+
+    One repetition is a pulse (``flip_deg``, ``phase_deg``), then an interval of length ``TR`` with a
+    constant gradient of length ``tau`` at its start that winds the transverse states one order, with
+    :meth:`EPGState.diffuse` (``D``, ``q``), :meth:`EPGState.move` (``v``, if given), the winding, and
+    relaxation (``T1``, ``T2``). Units SI (s, m^2/s, rad/m, m/s), flip in degrees. Because the map is
+    affine, ``x = A x + b``, the steady state is ``(I - A)^-1 b``, not what remains after many repetitions;
+    nothing depends on how long the sequence has run. ``v=None`` means no motion.
+
+    **Orders.** The winding adds one order per repetition, so a caller needs ``n_orders`` large enough that
+    what reaches the top is negligible; the amplitude falls roughly as ``exp(-TR / T2)`` per order, so a
+    long ``T2`` needs many. With ``n_orders=None`` the smallest of 8, 16, 32, ... up to ``max_orders`` that
+    meets ``tol`` is taken and stated on the result. A truncation above ``tol`` (see
+    :class:`SteadyState`), at a given or the largest number of orders, raises ``ValueError``; it is never
+    silent. The relative error of the signal can exceed ``tol`` when the signal is much smaller than the
+    largest transverse state, so ask for a smaller ``tol`` then.
+
+    The diffusion factors follow the interval as Tendler et al. 2020 (doi:10.1002/mrm.28169) read it; the
+    closed solution of Freed et al. 2001 (J. Chem. Phys. 115:4249) is NOT implemented here.
+    """
+    def repeat(st):
+        st.pulse(flip_deg, phase_deg)
+        st.diffuse(D, q, TR, tau)
+        if v is not None:
+            st.move(v, q, TR, tau)
+        st.shift(1)
+        st.relax(TR, T1, T2)
+        return st
+
+    tol = _finite("tol", tol)
+    sizes = [int(n_orders)] if n_orders is not None else [n for n in (8 * 2 ** i for i in range(30))
+                                                           if n <= int(max_orders)]
+    for n in sizes:
+        out = _solve_at(n, repeat)
+        trunc = _truncation(out)
+        if trunc <= tol:
+            return SteadyState(out, n, trunc, tol)
+    raise ValueError(f"the steady state is truncated at {sizes[-1]} orders: the top order holds {trunc:.3g} of the "
+                     f"largest transverse state, above tol={tol:g}; raise n_orders/max_orders or tol")
