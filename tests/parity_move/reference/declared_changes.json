@@ -180,6 +180,236 @@
    "group": "g04_epg",
    "key": "hand/eta_sum_by_readout",
    "reason": "enumerate_pathways counted an echo twice when water that had stayed along the field since equilibrium is tipped again (the stored state at order zero was its own conjugate partner and branched into both F+ and F-); it now branches into F+ alone, so the schedule's pathways with two pulses and no crusher between them change (here the pathway count of the readouts and the sum of eta). Schedules without such a state (trains, crushed stimulated echoes) are identical"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/1/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/10/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/11/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/12/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/13/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/14/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/18/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/19/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/3/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/4/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/5/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/8/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways/9/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/1/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/10/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/11/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/12/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/13/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/14/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/18/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/19/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/3/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/4/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/5/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/8/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_120/pathways_all/9/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_150_x/pathways/1/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_150_x/pathways/3/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_150_x/pathways/4/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_150_x/pathways/5/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_150_x/pathways_all/1/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_150_x/pathways_all/3/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_150_x/pathways_all/4/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_150_x/pathways_all/5/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_180/pathways/1/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_180/pathways/2/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_180/pathways_all/1/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "cpmg_180/pathways_all/2/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "splice_140/pathways/2/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "splice_140/pathways/3/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "splice_140/pathways/6/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "splice_140/pathways/7/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "splice_140/pathways_all/2/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "splice_140/pathways_all/3/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "splice_140/pathways_all/6/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g04_epg",
+   "key": "splice_140/pathways_all/7/eps_P",
+   "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
   }
  ]
 }

@@ -363,7 +363,7 @@ def test_the_declared_pathway_entries_are_the_two_arrays_of_the_one_schedule_the
     """The recorded per-readout counts and sums of ``eta`` of the schedule whose pathways the repair of the branch out of a
     stored state at order zero changes: declared with a reason, and the committed reference holds the repaired values."""
     rtol, reasons, committed = _declared_all()
-    others = {gk: r for gk, r in reasons.items() if gk[0] != GROUP}
+    others = {gk: r for gk, r in reasons.items() if gk[0] != GROUP and not gk[1].endswith("/eps_P")}
     assert set(others) == {("g04_epg", "hand/count_by_readout"), ("g04_epg", "hand/eta_sum_by_readout")}
     assert all(len(r.splitlines()) == 1 and "branches into F+ alone" in r for r in others.values())
     spec = importlib.util.spec_from_file_location("parity_calls", PARITY_DIR / "calls.py")
@@ -375,3 +375,18 @@ def test_the_declared_pathway_entries_are_the_two_arrays_of_the_one_schedule_the
     for _, key in others:
         np.testing.assert_allclose(now[key], arrays[key], rtol=rtol, atol=0.0, err_msg=key)
     assert list(now["hand/count_by_readout"]) == [0.0, 2.0]     # none reaches order zero at the first readout, two at the second
+
+
+def test_the_declared_signs_are_those_of_the_pathways_that_wind_through_order_zero():
+    """The other declared entries of that group: the ``eps_P`` of 46 of its 87 pathways, all for one reason, and the committed
+    reference holds the signs that add up with the windings (the magnitudes are those of ``chi_perp``, which did not move)."""
+    rtol, reasons, committed = _declared_all()
+    signs = {key: r for (group, key), r in reasons.items() if group == "g04_epg" and key.endswith("/eps_P")}
+    assert len(signs) == 46 and len(set(signs.values())) == 1 and "winds through order zero" in next(iter(signs.values()))
+    arrays = parity._load(committed, "g04_epg")["arrays"]
+    trains = [key for key in signs if key.startswith("cpmg")]          # every interval winds one order: the signs alone add up
+    assert len(trains) >= 20
+    for key in signs:
+        np.testing.assert_array_equal(np.abs(arrays[key]), arrays[key.replace("eps_P", "chi_perp")])
+    for key in trains:
+        assert arrays[key].sum() == 0.0

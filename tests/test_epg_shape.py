@@ -105,7 +105,7 @@ def test_each_waveform_is_the_eps_P_of_an_enumerated_pathway_with_its_amplitude(
     for p in enumerated:
         if p.intervals[0][0] == "Z" or p.intervals[-1][0] == "Z":
             continue                                           # starts or ends along the field: another waveform
-        wave = tuple(int(x) for x in p.eps_P(TR))
+        wave = epg.waveform_key(p.eps_P(TR))                   # one overall sign out
         assert len(wave) == reps
         amp = p.eta * np.prod([e1 if st == "Z" else e2 for st, _ in p.intervals]) * res.leading
         amp = amp if p.final == "F+" else np.conj(amp)
@@ -115,7 +115,21 @@ def test_each_waveform_is_the_eps_P_of_an_enumerated_pathway_with_its_amplitude(
         assert mine[wave] == pytest.approx(amp, abs=1e-13)
         seen += 1
     assert seen >= 20
-    assert {w for w in mine if len(w) == reps} <= {tuple(int(x) for x in p.eps_P(TR)) for p in enumerated}
+    assert {w for w in mine if len(w) == reps} <= {epg.waveform_key(p.eps_P(TR)) for p in enumerated}
+
+
+def test_the_signs_of_every_waveform_add_up_to_nought_and_a_crossing_of_order_zero_is_seen_from_the_readout():
+    """A constant gradient at a flip of 24 degrees (Tendler et al. 2025, Fig. 6): what is wound is unwound. By hand: out, stored,
+    back to nought and one beyond, stored there, and back: ``(1, 0, -1, -1, 0, 1)``, its b that of the orders 0 to 1, 1, 1 to 0,
+    0 to 1, 1 and 1 to 0."""
+    tr = 28e-3
+    q = GAMMA * 0.052 * tr
+    res = epg.steady_state_pathways(24.0, tr, tr, q, T1, T2, 2, min_share=1e-4)
+    waves = {tuple(int(x) for x in p.waveform): p for p in res.pathways}
+    assert len(waves) > 1000 and all(sum(w) == 0 for w in waves)
+    p = waves[(1, 0, -1, -1, 0, 1)]
+    assert p.b == pytest.approx(q * q * tr * (4 / 3 + 2), rel=1e-12)
+    assert (1, 0, -1, -1, 0, -1) not in waves
 
 
 # ------------------------------------------------------------------------------------------------ check (b)

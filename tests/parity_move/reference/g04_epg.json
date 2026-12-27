@@ -24,7 +24,7 @@
   },
   "cpmg_120/pathways/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04)"
   },
   "cpmg_120/pathways/0/readout_idx": {
    "kind": "int",
@@ -43,7 +43,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a3",
-   "sha256": "76123429ae58398884097ef60d1d7add3cae976f76b18059e0c767a8845e14a3",
+   "sha256": "86ed2ad8bc703fff087a5c535546fe25a59516bab87051818ffab739440cac13",
    "shape": [
     160
    ]
@@ -54,7 +54,7 @@
   },
   "cpmg_120/pathways/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/1/readout_idx": {
    "kind": "int",
@@ -73,7 +73,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a21",
-   "sha256": "32191351ae80c79b4f7fe2efb793d1df379906bf6f1ff8a505647ffeda4810f6",
+   "sha256": "718a8f0572e13bbd9ae565095ea67cdb1bc300d7edc41297428f6cf2a2f9dce1",
    "shape": [
     320
    ]
@@ -84,7 +84,7 @@
   },
   "cpmg_120/pathways/10/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/10/readout_idx": {
    "kind": "int",
@@ -103,7 +103,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a23",
-   "sha256": "597e5ca96c537727540e14c159639e605b2cc5d07f2a1b2f5807234bb8e2f248",
+   "sha256": "dce204f93cccd35d28bc6afc30ad5a557702df0b7e8dadc12fa877b44d1342f2",
    "shape": [
     320
    ]
@@ -114,7 +114,7 @@
   },
   "cpmg_120/pathways/11/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/11/readout_idx": {
    "kind": "int",
@@ -133,7 +133,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a25",
-   "sha256": "41b696b3bf86d3475ea80a15cf29ae304f0d3a76cdc2d5ce7eea05717657092b",
+   "sha256": "236f25569a6b0ace2a25fb4ab2692dce20f322c5c03413bbabc64b4337f9fb02",
    "shape": [
     320
    ]
@@ -144,7 +144,7 @@
   },
   "cpmg_120/pathways/12/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/12/readout_idx": {
    "kind": "int",
@@ -163,7 +163,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a27",
-   "sha256": "3d1ea7d2522a6468eedccca8e3faa68fe0162ebf349115cc541918790fa5a0d5",
+   "sha256": "bc2a9db4e62bfac644f98108e4554b838527d0b18742a7f859a1dab25705666b",
    "shape": [
     320
    ]
@@ -174,7 +174,7 @@
   },
   "cpmg_120/pathways/13/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/13/readout_idx": {
    "kind": "int",
@@ -193,7 +193,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a29",
-   "sha256": "49103debd9a68c3a590d9659288812f3b46fd9440e2501c57057e3863b4ad898",
+   "sha256": "74cbf76a385862ae9e07e51e18e1f92535f55b5fe85ca85ee053585010ce8d29",
    "shape": [
     320
    ]
@@ -204,7 +204,7 @@
   },
   "cpmg_120/pathways/14/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/14/readout_idx": {
    "kind": "int",
@@ -234,7 +234,7 @@
   },
   "cpmg_120/pathways/15/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/15/readout_idx": {
    "kind": "int",
@@ -264,7 +264,7 @@
   },
   "cpmg_120/pathways/16/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/16/readout_idx": {
    "kind": "int",
@@ -294,7 +294,7 @@
   },
   "cpmg_120/pathways/17/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/17/readout_idx": {
    "kind": "int",
@@ -313,7 +313,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a37",
-   "sha256": "34c4f814cbb38cc4eb0f341f6337c43465b56ceaa4b08f05449eff9e56db5001",
+   "sha256": "64725115693f1c937bd2f2efd74d915cecb78eb669398ab12929decc189978ee",
    "shape": [
     320
    ]
@@ -324,7 +324,7 @@
   },
   "cpmg_120/pathways/18/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/18/readout_idx": {
    "kind": "int",
@@ -343,7 +343,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a39",
-   "sha256": "336353073c9093467c83340731e1947bd8df9c408f300ad0f464e8b62d1dafee",
+   "sha256": "4b251818abb5cf7402fa9cc92ab5361699351f1b2a78d1586395937f0b92f8f8",
    "shape": [
     320
    ]
@@ -354,7 +354,7 @@
   },
   "cpmg_120/pathways/19/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/19/readout_idx": {
    "kind": "int",
@@ -384,7 +384,7 @@
   },
   "cpmg_120/pathways/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/2/readout_idx": {
    "kind": "int",
@@ -414,7 +414,7 @@
   },
   "cpmg_120/pathways/20/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F+', 0.04), ('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/20/readout_idx": {
    "kind": "int",
@@ -433,7 +433,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a7",
-   "sha256": "8342f386d2465a0cfec9822efea49c623baf674c76e1702e5d1a9fa9aa3c9473",
+   "sha256": "46a80acb34808b572a4a9e2f56140e25463226be09b40c1b2f24bec496c73201",
    "shape": [
     240
    ]
@@ -444,7 +444,7 @@
   },
   "cpmg_120/pathways/3/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/3/readout_idx": {
    "kind": "int",
@@ -463,7 +463,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a9",
-   "sha256": "7a02e984ff47700b6fd26fb37ebe3b10261b333aefee3d5a135cf4725baf17db",
+   "sha256": "882a104565faa08897dc7a3ee5edd0a7055593b205c4c42a42d25804b64360a3",
    "shape": [
     240
    ]
@@ -474,7 +474,7 @@
   },
   "cpmg_120/pathways/4/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/4/readout_idx": {
    "kind": "int",
@@ -493,7 +493,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a11",
-   "sha256": "b7a28271bba01def8ae3b25114938104fd729e44c7cc07f718fdd6a29b0a5736",
+   "sha256": "faff3f4cea7ac7afc6b85c399f6f8dda653b80ea74932915a04c494bb544fa15",
    "shape": [
     240
    ]
@@ -504,7 +504,7 @@
   },
   "cpmg_120/pathways/5/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/5/readout_idx": {
    "kind": "int",
@@ -534,7 +534,7 @@
   },
   "cpmg_120/pathways/6/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/6/readout_idx": {
    "kind": "int",
@@ -564,7 +564,7 @@
   },
   "cpmg_120/pathways/7/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/7/readout_idx": {
    "kind": "int",
@@ -583,7 +583,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a17",
-   "sha256": "9c983c67b171fcf73fe4503263ec63ae03d258b60ac849fa74661e26bc9c563a",
+   "sha256": "fb9ed0a66b855cd89dfa9ffa6e27b8b2b59f503479d8e3a54d0bbf1d278343fc",
    "shape": [
     320
    ]
@@ -594,7 +594,7 @@
   },
   "cpmg_120/pathways/8/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/8/readout_idx": {
    "kind": "int",
@@ -613,7 +613,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a19",
-   "sha256": "719a5706dd6bf45579646a7285e0bdbd0830c6fb8eb1ac3df782829c9d2157db",
+   "sha256": "e106e247746d4177a4e2eba5c0a71a99889a2fa76afff35ae4355d6932126d22",
    "shape": [
     320
    ]
@@ -624,7 +624,7 @@
   },
   "cpmg_120/pathways/9/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways/9/readout_idx": {
    "kind": "int",
@@ -654,7 +654,7 @@
   },
   "cpmg_120/pathways_all/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04)"
   },
   "cpmg_120/pathways_all/0/readout_idx": {
    "kind": "int",
@@ -673,7 +673,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a45",
-   "sha256": "8c4a32eda28facc179d1d128e98d06028fee150974cd986012f0d4501d6c099a",
+   "sha256": "161640001f2f8ead98b6877295da0c832e0cc3736319156d536808c0fc48ceaf",
    "shape": [
     320
    ]
@@ -684,7 +684,7 @@
   },
   "cpmg_120/pathways_all/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/1/readout_idx": {
    "kind": "int",
@@ -703,7 +703,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a63",
-   "sha256": "be588c6a20a3025f1e244da040f282214fe2a3896ad01a51ff5556df2f97e9e8",
+   "sha256": "07e8959e648afc09e60fe590eec5cc4314f478a1316ac5b2dd267f22c096db29",
    "shape": [
     640
    ]
@@ -714,7 +714,7 @@
   },
   "cpmg_120/pathways_all/10/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/10/readout_idx": {
    "kind": "int",
@@ -733,7 +733,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a65",
-   "sha256": "29436146172f46c35cd60a2df31bced0bb4426a8c64337bac26f047607f07e9b",
+   "sha256": "b255a0cc30b9a76d379a16da79d555be0dfe965aad2e12e786ab362f4a801ba2",
    "shape": [
     640
    ]
@@ -744,7 +744,7 @@
   },
   "cpmg_120/pathways_all/11/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/11/readout_idx": {
    "kind": "int",
@@ -763,7 +763,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a67",
-   "sha256": "b1dfe1ab80435f2f4314214b963efe9c60ba4a8c820d0eb892f9083ce5abfa63",
+   "sha256": "5b139b5d9b2db52535caf0d6e7bf1484fcf3c41d821452958d0041b753fe26ac",
    "shape": [
     640
    ]
@@ -774,7 +774,7 @@
   },
   "cpmg_120/pathways_all/12/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/12/readout_idx": {
    "kind": "int",
@@ -793,7 +793,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a69",
-   "sha256": "220fb5481f8fac2016720edaa72eea7e56daea786b8b532d870b8bf369ca3ceb",
+   "sha256": "823e39eea08559e8c87a4caf1ff3296acb55d3be776501d282e41e891da5a24c",
    "shape": [
     640
    ]
@@ -804,7 +804,7 @@
   },
   "cpmg_120/pathways_all/13/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/13/readout_idx": {
    "kind": "int",
@@ -823,7 +823,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a71",
-   "sha256": "38760c16f9a900a8f10d9009ee2fb167ce3e5c5b0c66e7fb83ffdbd2cac60ea1",
+   "sha256": "5533b46fc452e64438f4634a3ec67b89ca887ea2e2e5497a3e9e84d22b3d0614",
    "shape": [
     640
    ]
@@ -834,7 +834,7 @@
   },
   "cpmg_120/pathways_all/14/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/14/readout_idx": {
    "kind": "int",
@@ -864,7 +864,7 @@
   },
   "cpmg_120/pathways_all/15/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/15/readout_idx": {
    "kind": "int",
@@ -894,7 +894,7 @@
   },
   "cpmg_120/pathways_all/16/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/16/readout_idx": {
    "kind": "int",
@@ -924,7 +924,7 @@
   },
   "cpmg_120/pathways_all/17/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/17/readout_idx": {
    "kind": "int",
@@ -943,7 +943,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a79",
-   "sha256": "c34fc721f027b00d781cc740cfe926300799acbd4d567a976863f78ca6b83a51",
+   "sha256": "8959bfb84a06edfdf89edb4b5cea4ddae5aa2b71df07c6c3323946a37cad0196",
    "shape": [
     640
    ]
@@ -954,7 +954,7 @@
   },
   "cpmg_120/pathways_all/18/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/18/readout_idx": {
    "kind": "int",
@@ -973,7 +973,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a81",
-   "sha256": "5d27bb89a82f8203104ae0520fc21690576a7238eaff741fc46896f6daedcb3a",
+   "sha256": "9e0d1b0e99a6981d96ac14f1f931afa29774fc88c6b55edbf2b3d3d569cc1ed6",
    "shape": [
     640
    ]
@@ -984,7 +984,7 @@
   },
   "cpmg_120/pathways_all/19/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/19/readout_idx": {
    "kind": "int",
@@ -1014,7 +1014,7 @@
   },
   "cpmg_120/pathways_all/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/2/readout_idx": {
    "kind": "int",
@@ -1044,7 +1044,7 @@
   },
   "cpmg_120/pathways_all/20/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F+', 0.04), ('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/20/readout_idx": {
    "kind": "int",
@@ -1063,7 +1063,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a49",
-   "sha256": "412ea065767b691aec726b299d9b83a7c82593210a3c6eecfdf6c5968d97c649",
+   "sha256": "ee64405dacc1fb201f76a5c6728acecc0802d3e1cd88c4316f7acdb98fe19a91",
    "shape": [
     480
    ]
@@ -1074,7 +1074,7 @@
   },
   "cpmg_120/pathways_all/3/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/3/readout_idx": {
    "kind": "int",
@@ -1093,7 +1093,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a51",
-   "sha256": "2a7b87fff16dcd75f5ee212c7086b5e762f830bbface269be7a2c68276e247b6",
+   "sha256": "d44f9ff8f948b197b1cfd5967696ab819a84904bc32f01b2defdd162aa73d3f5",
    "shape": [
     480
    ]
@@ -1104,7 +1104,7 @@
   },
   "cpmg_120/pathways_all/4/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/4/readout_idx": {
    "kind": "int",
@@ -1123,7 +1123,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a53",
-   "sha256": "199ca7e3fe63017297b0e7cea3205f8c95fa921345ac1fccc0ae3a0136925323",
+   "sha256": "b68aa5e7ff91513808928db4b89ae92dde6d6ca2f0fbe4e5e60a964320b82408",
    "shape": [
     480
    ]
@@ -1134,7 +1134,7 @@
   },
   "cpmg_120/pathways_all/5/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/5/readout_idx": {
    "kind": "int",
@@ -1164,7 +1164,7 @@
   },
   "cpmg_120/pathways_all/6/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/6/readout_idx": {
    "kind": "int",
@@ -1194,7 +1194,7 @@
   },
   "cpmg_120/pathways_all/7/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F+', 0.04), ('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/7/readout_idx": {
    "kind": "int",
@@ -1213,7 +1213,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a59",
-   "sha256": "a03b8c266db104fa408eeaf7cc66ce68810b71064ccdef7168d557f38715805b",
+   "sha256": "974778b545cff4b4c48754358af70b130e9d1a7c921f23146e9bc3e0375b0707",
    "shape": [
     640
    ]
@@ -1224,7 +1224,7 @@
   },
   "cpmg_120/pathways_all/8/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/8/readout_idx": {
    "kind": "int",
@@ -1243,7 +1243,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a61",
-   "sha256": "5da3d53faabcd316dcd8eb9d2b6900d09765022c753db77a6e9b8486eb680d85",
+   "sha256": "ada8ab80499e26b8083804b06f8ae1dde1537a09db36f4de09545998d87da9eb",
    "shape": [
     640
    ]
@@ -1254,7 +1254,7 @@
   },
   "cpmg_120/pathways_all/9/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('F-', 0.04), ('Z', 0.04), ('Z', 0.04), ('F-', 0.04))"
+   "value": "(0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04)"
   },
   "cpmg_120/pathways_all/9/readout_idx": {
    "kind": "int",
@@ -1288,7 +1288,7 @@
   },
   "cpmg_150_x/pathways/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02)"
   },
   "cpmg_150_x/pathways/0/readout_idx": {
    "kind": "int",
@@ -1307,7 +1307,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a99",
-   "sha256": "8b6b8420fe0de0df0c0f08d213c454177c1153ca057a803c7723cc618104e71f",
+   "sha256": "e7ff0516ef87aab5c9a63259e86951eeac40bf87906a80c5af0790cf3d575ec1",
    "shape": [
     80
    ]
@@ -1318,7 +1318,7 @@
   },
   "cpmg_150_x/pathways/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways/1/readout_idx": {
    "kind": "int",
@@ -1348,7 +1348,7 @@
   },
   "cpmg_150_x/pathways/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('Z', 0.02), ('Z', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways/2/readout_idx": {
    "kind": "int",
@@ -1367,7 +1367,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a103",
-   "sha256": "5a0ede027dfa0172aa10bd9d19a5a6274ba98789938347d962549b7e70456a05",
+   "sha256": "1db43b685aa990aaddf26fc8a84896972d2d17b46fad4da3b7d4ddfd2012137b",
    "shape": [
     120
    ]
@@ -1378,7 +1378,7 @@
   },
   "cpmg_150_x/pathways/3/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways/3/readout_idx": {
    "kind": "int",
@@ -1397,7 +1397,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a105",
-   "sha256": "3c9acaa9536c97baebe9fad2835436474038443fb2e28fe07dcadbc1fbf5c199",
+   "sha256": "82f4abadd1a357a7474adfb1c02fe646058a61c686415256a583103dbbceee00",
    "shape": [
     120
    ]
@@ -1408,7 +1408,7 @@
   },
   "cpmg_150_x/pathways/4/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F-', 0.02), ('F-', 0.02), ('Z', 0.02), ('Z', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways/4/readout_idx": {
    "kind": "int",
@@ -1427,7 +1427,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a107",
-   "sha256": "268e1230ac6a532f4bef3bfec960be158814ab5a2df05cc64d9dc362abf00815",
+   "sha256": "7e2499d7f6f8603434124f6c56d959a65b640b5cb370901fb249c49f3a6e3907",
    "shape": [
     120
    ]
@@ -1438,7 +1438,7 @@
   },
   "cpmg_150_x/pathways/5/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('Z', 0.02), ('Z', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways/5/readout_idx": {
    "kind": "int",
@@ -1468,7 +1468,7 @@
   },
   "cpmg_150_x/pathways/6/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('Z', 0.02), ('Z', 0.02), ('Z', 0.02), ('Z', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways/6/readout_idx": {
    "kind": "int",
@@ -1498,7 +1498,7 @@
   },
   "cpmg_150_x/pathways_all/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02)"
   },
   "cpmg_150_x/pathways_all/0/readout_idx": {
    "kind": "int",
@@ -1517,7 +1517,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a113",
-   "sha256": "76123429ae58398884097ef60d1d7add3cae976f76b18059e0c767a8845e14a3",
+   "sha256": "86ed2ad8bc703fff087a5c535546fe25a59516bab87051818ffab739440cac13",
    "shape": [
     160
    ]
@@ -1528,7 +1528,7 @@
   },
   "cpmg_150_x/pathways_all/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways_all/1/readout_idx": {
    "kind": "int",
@@ -1558,7 +1558,7 @@
   },
   "cpmg_150_x/pathways_all/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('Z', 0.02), ('Z', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways_all/2/readout_idx": {
    "kind": "int",
@@ -1577,7 +1577,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a117",
-   "sha256": "8342f386d2465a0cfec9822efea49c623baf674c76e1702e5d1a9fa9aa3c9473",
+   "sha256": "46a80acb34808b572a4a9e2f56140e25463226be09b40c1b2f24bec496c73201",
    "shape": [
     240
    ]
@@ -1588,7 +1588,7 @@
   },
   "cpmg_150_x/pathways_all/3/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways_all/3/readout_idx": {
    "kind": "int",
@@ -1607,7 +1607,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a119",
-   "sha256": "7a02e984ff47700b6fd26fb37ebe3b10261b333aefee3d5a135cf4725baf17db",
+   "sha256": "882a104565faa08897dc7a3ee5edd0a7055593b205c4c42a42d25804b64360a3",
    "shape": [
     240
    ]
@@ -1618,7 +1618,7 @@
   },
   "cpmg_150_x/pathways_all/4/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F-', 0.02), ('F-', 0.02), ('Z', 0.02), ('Z', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways_all/4/readout_idx": {
    "kind": "int",
@@ -1637,7 +1637,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a121",
-   "sha256": "b7a28271bba01def8ae3b25114938104fd729e44c7cc07f718fdd6a29b0a5736",
+   "sha256": "faff3f4cea7ac7afc6b85c399f6f8dda653b80ea74932915a04c494bb544fa15",
    "shape": [
     240
    ]
@@ -1648,7 +1648,7 @@
   },
   "cpmg_150_x/pathways_all/5/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('Z', 0.02), ('Z', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways_all/5/readout_idx": {
    "kind": "int",
@@ -1678,7 +1678,7 @@
   },
   "cpmg_150_x/pathways_all/6/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('Z', 0.02), ('Z', 0.02), ('Z', 0.02), ('Z', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways_all/6/readout_idx": {
    "kind": "int",
@@ -1708,7 +1708,7 @@
   },
   "cpmg_150_x/pathways_all/7/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.02), ('F+', 0.02), ('F+', 0.02), ('F-', 0.02), ('F-', 0.02), ('F-', 0.02))"
+   "value": "(0.02, 0.02, 0.02, 0.02, 0.02, 0.02)"
   },
   "cpmg_150_x/pathways_all/7/readout_idx": {
    "kind": "int",
@@ -1742,7 +1742,7 @@
   },
   "cpmg_180/pathways/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.03), ('F-', 0.03))"
+   "value": "(0.03, 0.03)"
   },
   "cpmg_180/pathways/0/readout_idx": {
    "kind": "int",
@@ -1761,7 +1761,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a87",
-   "sha256": "f7535960b9f8c20101184ea1168840a792e50683c93b5d0e72c0a6375309cfaf",
+   "sha256": "a0f8e041bc67139d8f2f93e68093b5970365132bffa718389d317b2ae813d5f1",
    "shape": [
     120
    ]
@@ -1772,7 +1772,7 @@
   },
   "cpmg_180/pathways/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.03), ('F-', 0.03), ('F-', 0.03), ('F-', 0.03))"
+   "value": "(0.03, 0.03, 0.03, 0.03)"
   },
   "cpmg_180/pathways/1/readout_idx": {
    "kind": "int",
@@ -1791,7 +1791,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a89",
-   "sha256": "a84008ce9f5dc3654974ddfcf557ca914d87048a762e1020a79053aaa42b907d",
+   "sha256": "6ce04a792d958bbd64f164aeb8c52328d10ad4b2f298c8b9ba219b083448b064",
    "shape": [
     180
    ]
@@ -1802,7 +1802,7 @@
   },
   "cpmg_180/pathways/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.03), ('F-', 0.03), ('F-', 0.03), ('F-', 0.03), ('F-', 0.03), ('F-', 0.03))"
+   "value": "(0.03, 0.03, 0.03, 0.03, 0.03, 0.03)"
   },
   "cpmg_180/pathways/2/readout_idx": {
    "kind": "int",
@@ -1832,7 +1832,7 @@
   },
   "cpmg_180/pathways_all/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.03), ('F-', 0.03))"
+   "value": "(0.03, 0.03)"
   },
   "cpmg_180/pathways_all/0/readout_idx": {
    "kind": "int",
@@ -1851,7 +1851,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a93",
-   "sha256": "a09911cba90bc2c40ed3b51fa69404f3784f2f625eecf36c50ee7ce80d35d50a",
+   "sha256": "8304ea42a3de2e8ede74b48d0ded7e70df9b477bf27dea68bcff2b3d9e2421c2",
    "shape": [
     240
    ]
@@ -1862,7 +1862,7 @@
   },
   "cpmg_180/pathways_all/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.03), ('F-', 0.03), ('F-', 0.03), ('F-', 0.03))"
+   "value": "(0.03, 0.03, 0.03, 0.03)"
   },
   "cpmg_180/pathways_all/1/readout_idx": {
    "kind": "int",
@@ -1881,7 +1881,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a95",
-   "sha256": "3a920a61943d1a1a4de61cf23dad020b6bc5cd4f01bfde933bceb2221c183e11",
+   "sha256": "2aa4e75c20864f251a25ba50d8bd04ab283b1a0563501ee3fa57ec74ded1767a",
    "shape": [
     360
    ]
@@ -1892,7 +1892,7 @@
   },
   "cpmg_180/pathways_all/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.03), ('F-', 0.03), ('F-', 0.03), ('F-', 0.03), ('F-', 0.03), ('F-', 0.03))"
+   "value": "(0.03, 0.03, 0.03, 0.03, 0.03, 0.03)"
   },
   "cpmg_180/pathways_all/2/readout_idx": {
    "kind": "int",
@@ -1949,7 +1949,7 @@
   },
   "splice_140/pathways/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025)"
   },
   "splice_140/pathways/0/readout_idx": {
    "kind": "int",
@@ -1979,7 +1979,7 @@
   },
   "splice_140/pathways/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025)"
   },
   "splice_140/pathways/1/readout_idx": {
    "kind": "int",
@@ -1998,7 +1998,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a131",
-   "sha256": "1825d094703ae0f1f3324c7a755595ea76ea3f1097232148b8d579b34eea986a",
+   "sha256": "76ce818438298a8a60883c7c72b4b6cd8807aee37c1a19dc5251897ba72a4ad1",
    "shape": [
     18
    ]
@@ -2009,7 +2009,7 @@
   },
   "splice_140/pathways/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005)"
   },
   "splice_140/pathways/2/readout_idx": {
    "kind": "int",
@@ -2028,7 +2028,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a133",
-   "sha256": "4d86049c9aedcfeb456a5f7c018629aaadaa13eb94783b00ee50657760ffc8f4",
+   "sha256": "75ccb84a957d8ea472e94efda7af419f0a8404d0b8f9d994c858dbb3617a2140",
    "shape": [
     22
    ]
@@ -2039,7 +2039,7 @@
   },
   "splice_140/pathways/3/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F-', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025)"
   },
   "splice_140/pathways/3/readout_idx": {
    "kind": "int",
@@ -2069,7 +2069,7 @@
   },
   "splice_140/pathways/4/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025)"
   },
   "splice_140/pathways/4/readout_idx": {
    "kind": "int",
@@ -2099,7 +2099,7 @@
   },
   "splice_140/pathways/5/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F+', 0.0025), ('F+', 0.005), ('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F-', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025)"
   },
   "splice_140/pathways/5/readout_idx": {
    "kind": "int",
@@ -2118,7 +2118,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a139",
-   "sha256": "2a209294a69e046c2bc6bd5c99907fcb18ff45776e0d2f48f893947c7d486ffe",
+   "sha256": "a22cb4f7ec60301571f179ab71ef98b069ecca047b3ee7c2da7c0e5131201721",
    "shape": [
     27
    ]
@@ -2129,7 +2129,7 @@
   },
   "splice_140/pathways/6/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005)"
   },
   "splice_140/pathways/6/readout_idx": {
    "kind": "int",
@@ -2148,7 +2148,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a141",
-   "sha256": "3f20ba22d23770da3d48fff6e60ce068fb26a59a5f6ed63f74422544041bd865",
+   "sha256": "a7ff5dc44d62dc4eb7739a621397c294c63284a6ba3e18123a28e15a4362557d",
    "shape": [
     27
    ]
@@ -2159,7 +2159,7 @@
   },
   "splice_140/pathways/7/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F+', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('F-', 0.0025), ('F-', 0.005))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005)"
   },
   "splice_140/pathways/7/readout_idx": {
    "kind": "int",
@@ -2189,7 +2189,7 @@
   },
   "splice_140/pathways_all/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025)"
   },
   "splice_140/pathways_all/0/readout_idx": {
    "kind": "int",
@@ -2219,7 +2219,7 @@
   },
   "splice_140/pathways_all/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025)"
   },
   "splice_140/pathways_all/1/readout_idx": {
    "kind": "int",
@@ -2238,7 +2238,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a147",
-   "sha256": "764e1b7eb29e8727c0e9873329a18dd54db31184ac508e8d59e4026874993793",
+   "sha256": "d7446c1be36559a8ccabda70c9371c2b312062bf6d19f1e09128e3e4d08e6b5b",
    "shape": [
     40
    ]
@@ -2249,7 +2249,7 @@
   },
   "splice_140/pathways_all/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005)"
   },
   "splice_140/pathways_all/2/readout_idx": {
    "kind": "int",
@@ -2268,7 +2268,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a149",
-   "sha256": "75f1cca3ab65bcb58ed2422022fe4e353ef89fd3caacc4964094600bfe1d7e41",
+   "sha256": "922f8b019a0350d6f70b5cce8790435c45f7ce67fc75827fcd9a89184e61e7ac",
    "shape": [
     50
    ]
@@ -2279,7 +2279,7 @@
   },
   "splice_140/pathways_all/3/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F-', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025)"
   },
   "splice_140/pathways_all/3/readout_idx": {
    "kind": "int",
@@ -2309,7 +2309,7 @@
   },
   "splice_140/pathways_all/4/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025)"
   },
   "splice_140/pathways_all/4/readout_idx": {
    "kind": "int",
@@ -2339,7 +2339,7 @@
   },
   "splice_140/pathways_all/5/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F+', 0.0025), ('F+', 0.005), ('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F-', 0.0025), ('F-', 0.0025))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025)"
   },
   "splice_140/pathways_all/5/readout_idx": {
    "kind": "int",
@@ -2358,7 +2358,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a155",
-   "sha256": "3c81d402a9acd8897134e46ca8066242b94255913c312cea288a351d4d5a2335",
+   "sha256": "96a54dbc0fb7a1edb4b7add7fded9c2e5b773f0b236709e22b01f1541b931d56",
    "shape": [
     60
    ]
@@ -2369,7 +2369,7 @@
   },
   "splice_140/pathways_all/6/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005)"
   },
   "splice_140/pathways_all/6/readout_idx": {
    "kind": "int",
@@ -2388,7 +2388,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a157",
-   "sha256": "32a38370917be2263d3762576d854a555851e8132ad2c174ae610745eb518853",
+   "sha256": "101761b16fde0b95692214dc8440c0ee29d01d4a0f13260fb9f2c005e572d8c1",
    "shape": [
     60
    ]
@@ -2399,7 +2399,7 @@
   },
   "splice_140/pathways_all/7/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.0025), ('F-', 0.0025), ('F-', 0.005), ('F+', 0.0025), ('Z', 0.0025), ('Z', 0.005), ('Z', 0.0025), ('F-', 0.0025), ('F-', 0.005))"
+   "value": "(0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005, 0.0025, 0.0025, 0.005)"
   },
   "splice_140/pathways_all/7/readout_idx": {
    "kind": "int",
@@ -2433,7 +2433,7 @@
   },
   "ste/pathways/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.01), ('Z', 0.05), ('F-', 0.01))"
+   "value": "(0.01, 0.05, 0.01)"
   },
   "ste/pathways/0/readout_idx": {
    "kind": "int",
@@ -2463,7 +2463,7 @@
   },
   "ste/pathways/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.01), ('F+', 0.05), ('F-', 0.01))"
+   "value": "(0.01, 0.05, 0.01)"
   },
   "ste/pathways/1/readout_idx": {
    "kind": "int",
@@ -2493,7 +2493,7 @@
   },
   "ste/pathways/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.01), ('F-', 0.05), ('F-', 0.01))"
+   "value": "(0.01, 0.05, 0.01)"
   },
   "ste/pathways/2/readout_idx": {
    "kind": "int",
@@ -2523,7 +2523,7 @@
   },
   "ste/pathways_all/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.01), ('Z', 0.05), ('F-', 0.01))"
+   "value": "(0.01, 0.05, 0.01)"
   },
   "ste/pathways_all/0/readout_idx": {
    "kind": "int",
@@ -2553,7 +2553,7 @@
   },
   "ste/pathways_all/1/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.01), ('F+', 0.05), ('F-', 0.01))"
+   "value": "(0.01, 0.05, 0.01)"
   },
   "ste/pathways_all/1/readout_idx": {
    "kind": "int",
@@ -2583,7 +2583,7 @@
   },
   "ste/pathways_all/2/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.01), ('F-', 0.05), ('F-', 0.01))"
+   "value": "(0.01, 0.05, 0.01)"
   },
   "ste/pathways_all/2/readout_idx": {
    "kind": "int",
@@ -2629,7 +2629,7 @@
   },
   "ste_spoiled/pathways/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.01), ('Z', 0.05), ('F-', 0.01))"
+   "value": "(0.01, 0.05, 0.01)"
   },
   "ste_spoiled/pathways/0/readout_idx": {
    "kind": "int",
@@ -2659,7 +2659,7 @@
   },
   "ste_spoiled/pathways_all/0/intervals": {
    "kind": "str",
-   "value": "(('F+', 0.01), ('Z', 0.05), ('F-', 0.01))"
+   "value": "(0.01, 0.05, 0.01)"
   },
   "ste_spoiled/pathways_all/0/readout_idx": {
    "kind": "int",

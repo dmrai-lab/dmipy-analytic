@@ -92,7 +92,8 @@ def g03_orientation(api):
 
 
 def _pathways(paths, dt):
-    return [{"eta": complex(p.eta), "intervals": repr(p.intervals), "readout_idx": p.readout_idx,
+    # the intervals by their lengths: which state each was spent in is in chi_perp and eps_P
+    return [{"eta": complex(p.eta), "intervals": repr(tuple(d for _, d in p.intervals)), "readout_idx": p.readout_idx,
              "chi_perp": p.chi_perp(dt), "eps_P": p.eps_P(dt)} for p in paths]
 
 

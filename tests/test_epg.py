@@ -55,7 +55,7 @@ def test_a_crusher_the_sequence_can_rewind_brings_an_unwanted_pathway_back():
     the ordinary reason a real crusher's area is chosen with care rather than merely made large."""
     trap = epg.enumerate_pathways(epg.ste_schedule(spoil=2), threshold=1e-6)
     assert len(trap) == 2
-    assert {tuple(st for st, _ in p.intervals) for p in trap} == {("F+", "Z", "F-"), ("F+", "F-", "F-")}
+    assert {tuple(st for st, _ in p.intervals) for p in trap} == {("F+", "Z", "F-"), ("F-", "F+", "F-")}   # -1 + 2 - 1
     for spoil in (1, 3, 4, 8):
         assert len(epg.enumerate_pathways(epg.ste_schedule(spoil=spoil), threshold=1e-6)) == 1
 
@@ -178,6 +178,47 @@ def test_the_pathways_add_up_to_the_engine_at_every_readout_of_random_schedules(
         np.testing.assert_allclose(_pathway_readouts(ev, n_read), want, rtol=0.0, atol=1e-12)
         seen_f_minus += sum(p.final == "F-" for p in epg.enumerate_pathways(epg.Schedule(tuple(ev)), threshold=0.0))
     assert seen_f_minus > 50                      # the conjugated endings are exercised, not just F+
+
+
+def _isochromats(events, extra):
+    """The signal at every readout by turning magnetisation vectors, no coherences: vectors at evenly spread winding phases
+    ``theta``, in interval ``i`` each turned about z by ``dk_i theta + extra_i``."""
+    n = 2 * sum(abs(ev.dk) for ev in events if isinstance(ev, epg.Winding)) + 3        # exact for every order that occurs
+    theta = 2.0 * np.pi * np.arange(n) / n
+    M, out, i = np.stack([np.zeros(n), np.zeros(n), np.ones(n)]), [], 0
+    for ev in events:
+        if isinstance(ev, epg.Pulse):
+            a, f = np.radians(ev.flip_deg), np.radians(ev.phase_deg)
+            u = np.array([np.cos(f), np.sin(f), 0.0])
+            K = np.array([[0, -u[2], u[1]], [u[2], 0, -u[0]], [-u[1], u[0], 0]])
+            M = (np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K) @ M
+        else:
+            xy = (M[0] + 1j * M[1]) * np.exp(1j * (ev.dk * theta + extra[i]))
+            M, i = np.stack([xy.real, xy.imag, M[2]]), i + 1
+            if ev.readout:
+                out.append(xy.mean())
+    return np.array(out)
+
+
+def test_the_signs_of_every_pathway_are_those_with_which_turning_magnets_gather_phase():
+    """A phase of its own in every interval: the vectors' signal is the sum of the pathways, each turned by
+    ``sum(eps_P * phase)``. And the windings of every pathway that is read add up to nought."""
+    rng = np.random.default_rng(91)
+    crossed = 0
+    for _ in range(40):
+        ev, n_read = _random_schedule(rng)
+        dk = np.array([e.dk for e in ev if isinstance(e, epg.Winding)])
+        extra = rng.uniform(-np.pi, np.pi, len(dk))
+        got = np.zeros(n_read, complex)
+        for p in epg.enumerate_pathways(epg.Schedule(tuple(ev)), threshold=0.0):
+            eps = p.eps_P(1.0)                                  # one sample per interval: every interval lasts 1 s
+            assert eps @ dk[:len(eps)] == 0.0
+            term = p.eta * np.exp(1j * (eps @ extra[:len(eps)]))
+            got[p.readout_idx] += term if p.final == "F+" else np.conj(term)
+            order = np.cumsum(eps * dk[:len(eps)])
+            crossed += bool(order.min() < 0 < order.max())
+        np.testing.assert_allclose(got, _isochromats(ev, extra), rtol=0.0, atol=1e-12)
+    assert crossed > 200                                         # pathways that wind through order zero and on
 
 
 @pytest.mark.parametrize("name,sched", [

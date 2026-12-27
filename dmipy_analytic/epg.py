@@ -98,9 +98,10 @@ class Pathway:
     """One branch that reaches coherence order zero at a readout: its amplitude and its history.
 
     ``intervals`` is ``((state, duration), ...)`` over the windings up to the readout, with ``state`` one of
-    ``'F+'``, ``'F-'`` (transverse) or ``'Z'`` (stored) DURING that interval. ``final`` is the state AT the readout, after
-    the last winding (``'F+'`` or ``'F-'``; a winding across order zero turns one into the other, so it is not the last
-    label). A pathway that ends in ``'F-'`` carries the conjugate of the observable: see :func:`enumerate_pathways`.
+    ``'F+'``, ``'F-'`` (transverse) or ``'Z'`` (stored) DURING that interval, all of them seen from the readout: a winding
+    across order zero carries the pathway on as its conjugate partner, and with it every transverse interval before is
+    the other one. ``final`` is the state AT the readout, after the last winding (``'F+'`` or ``'F-'``). A pathway that ends
+    in ``'F-'`` carries the conjugate of the observable: see :func:`enumerate_pathways`.
     """
     eta: complex
     intervals: tuple
@@ -118,7 +119,8 @@ class Pathway:
     def eps_P(self, dt):
         """The sign with which phase accumulates on a grid of step ``dt``: +1 on ``F+``, -1 on ``F-``, 0 stored.
 
-        The pathway's own effective gradient is the sequence's ``G`` times this array.
+        The pathway's own effective gradient is the sequence's ``G`` times this array: its windings add up to nought at the
+        readout, and the phase it gathers from anything else that turns the spins is ``sum(eps_P * phase)``.
         """
         return self._lay(dt, lambda st: {"F+": 1.0, "F-": -1.0, "Z": 0.0}[st])
 
@@ -157,19 +159,29 @@ def _branch(paths, flip_deg, phase_deg, threshold):
     return out
 
 
+#: a state's conjugate partner
+_PARTNER = {"F+": "F-", "F-": "F+", "Z": "Z"}
+
+
+def _partner_history(hist):
+    """The intervals of a pathway as its conjugate partner has them: every transverse state the other one."""
+    return tuple((_PARTNER[st], d) for st, d in hist)
+
+
 def _wind_once(paths, step):
     """One unit winding: transverse orders move by ``step``, the store does not, and an order crossing zero
-    becomes its conjugate partner (``F+`` at order 0 wound down is ``F-`` at order 1)."""
+    becomes its conjugate partner (``F+`` at order 0 wound down is ``F-`` at order 1), its amplitude and its history
+    (``((state, duration), ...)``) with it."""
     out = []
     for k, st, amp, hist, own in paths:
         if st == "Z":
             out.append((k, "Z", amp, hist, own))
         elif st == "F+":
             nk = k + step
-            out.append((nk, "F+", amp, hist, own) if nk >= 0 else (1, "F-", np.conj(amp), hist, own))
+            out.append((nk, "F+", amp, hist, own) if nk >= 0 else (1, "F-", np.conj(amp), _partner_history(hist), own))
         else:
             nk = k - step
-            out.append((nk, "F-", amp, hist, own) if nk >= 0 else (1, "F+", np.conj(amp), hist, own))
+            out.append((nk, "F-", amp, hist, own) if nk >= 0 else (1, "F+", np.conj(amp), _partner_history(hist), own))
     return out
 
 
@@ -896,7 +908,6 @@ def _split_fraction(shift):
 
 # ------------------------------------------------------------------ the steady state, by the shape of its pathways
 _EPS = {"F+": 1, "F-": -1, "Z": 0}
-_LABEL = {1: "F+", -1: "F-", 0: "Z"}
 
 
 def waveform_key(eps):
@@ -926,29 +937,25 @@ def waveform_b(eps, q, TR, tau, b_of_one=None):
     :meth:`Pathway.eps_P`, from its first repetition across the field, at order zero, to its readout).
 
     One repetition collects what :meth:`EPGState._b_over_interval` gives for the order it is spent at, the exponent of
-    :meth:`EPGState.diffuse` and the amount :func:`steady_state_by_b` moves a histogram by: a transverse one the b of the
-    state wound from its order to the next (``F+`` at order ``k`` is ``F_k``, ``F-`` at order ``k`` is ``F_-k``), a stored
-    one the b of its order. The orders are those of the enumeration (:func:`_wind_once`): ``F+`` winds up, ``F-`` down, and
-    ``F-`` at order zero is ``F+`` at order one. With ``b_of_one`` (a gradient that winds nothing itself, as in
+    :meth:`EPGState.diffuse` and the amount :func:`steady_state_by_b` moves a histogram by. The order is the running sum
+    ``m`` of the signs, of either sign: a repetition of ``+1`` winds ``F_m`` to ``F_(m+1)``, one of ``-1`` its conjugate
+    ``F_-m`` to ``F_(-m+1)``, and a stored one stays at order ``|m|``. With ``b_of_one`` (a gradient that winds nothing itself, as in
     :func:`steady_state_by_b`) a repetition across the field collects ``b_of_one`` whatever its order and one along the
     field none. Units as in :func:`steady_state`: ``q`` in rad/m, ``TR`` and ``tau`` in s.
     """
-    labels = [_LABEL[int(e)] if int(e) in _LABEL else None for e in eps]
-    if None in labels:
+    signs = [int(e) for e in eps]
+    if any(e not in (-1, 0, 1) for e in signs):
         raise ValueError(f"a waveform has the signs -1, 0 and +1 only, got {list(eps)!r}")
-    n = len(labels) + 1
+    n = len(signs) + 1
     if b_of_one is None:
         bF, bZ = EPGState(n)._b_over_interval(q, TR, tau)
     else:
         b_of_one = _positive_or_zero("b_of_one", b_of_one)
         bF, bZ = np.full(2 * n + 1, b_of_one), np.zeros(n + 1)
-    k, b = 0, 0.0
-    for st in labels:
-        if st == "Z":
-            b += bZ[k]
-        else:
-            b += bF[n + (k if st == "F+" else -k)]
-        k = _wind_once([(k, st, 1.0, (), False)], 1)[0][0]
+    m, b = 0, 0.0
+    for e in signs:
+        b += bF[n + e * m] if e else bZ[abs(m)]
+        m += e
     return float(b)
 
 
@@ -1066,7 +1073,7 @@ def steady_state_pathways(flip_deg, TR, tau, q, T1, T2, n, min_share=1e-3, phase
     the difference to ``steady_state`` (``rest``, ``remainder``).
 
     **Waveform and b.** ``waveform`` is ``Pathway.eps_P`` with one sample per repetition, ``+1`` for ``F+``, ``-1`` for
-    ``F-``, ``0`` for ``Z``. The b of a waveform is :func:`waveform_b`; with ``b_of_one`` see there.
+    ``F-``, ``0`` for ``Z``, seen from the readout, so that the signs of a waveform add up to nought. The b of a waveform is :func:`waveform_b`; with ``b_of_one`` see there.
 
     ``max_states`` is the most branches held at once: a ``min_share`` or ``n`` too generous for it is refused by name.
     """
@@ -1108,6 +1115,8 @@ def steady_state_pathways(flip_deg, TR, tau, q, T1, T2, n, min_share=1e-3, phase
             across = sum(1 for h in hist if h != "Z") + (st != "Z")
             lab = hist + (st,)
             (nk, nst, amp, _, _), = _wind_once([(k, st, amp, (), own)], 1)       # the winding conjugates across order zero
+            if nst != st:                         # and the history: from here the pathway is its conjugate partner
+                lab = tuple(_PARTNER[x] for x in lab)
             amp = amp * (e1 if st == "Z" else e2)
             if across > max_across or (st == "Z" and across == max_across) or nk > max_across - across:
                 n_cut += 1

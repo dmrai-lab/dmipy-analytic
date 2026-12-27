@@ -61,16 +61,16 @@ def _ramp_mean_square(kappa, nodes=16):
 
 def _b_of_labels(labels, q, tr, tau):
     """The b of a pathway of ``enumerate_pathways`` and the number of intervals it spent transverse, from its
-    labels alone: the walk of the folded order, each interval a ramp of one order and a rest at the next."""
-    k, b, n_perp = 0, 0.0, 0
+    labels alone: the walk of the signed order, each interval a ramp of one order and a rest at the next."""
+    m, b, n_perp = 0, 0.0, 0
     for st in labels:
-        kappa = {"F+": k, "F-": -k, "Z": k}[st]
+        e = {"F+": 1, "F-": -1, "Z": 0}[st]
         if st == "Z":
-            b += q * q * k * k * tr
+            b += q * q * m * m * tr
         else:
-            b += q * q * (tau * _ramp_mean_square(kappa) + (tr - tau) * (kappa + 1) ** 2)
+            b += q * q * (tau * _ramp_mean_square(e * m) + (tr - tau) * (m + e) ** 2)
             n_perp += 1
-        k = k if st == "Z" else (k + 1 if st == "F+" else (k - 1 if k >= 1 else 1))
+        m += e
     return b, n_perp
 
 
