@@ -16,6 +16,7 @@ from functools import lru_cache
 import numpy as np
 
 from .._extras import need
+from .._gaussian_phase import mode_integral
 from ..constants import GAMMA
 from . import plane
 from .matrix_method import cylinder_neumann_roots
@@ -198,7 +199,6 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     Eq. 3.
     """
     G_f64 = np.array(G, dtype=np.float64)                  # a contiguous copy (the dot products)
-    n_t = len(G_f64)
     R = diameter / 2.0
     D = diffusivity
 
@@ -208,14 +208,7 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
 
     phi = 0.0
     for k in range(len(mu_n)):
-        lk_D = lam_n[k] * D
-        decay_step = np.exp(-lk_D * dt)
-        H = np.zeros(n_t, dtype=np.float64)
-        H[0] = G_f64[0] * dt
-        for i in range(1, n_t):
-            H[i] = H[i - 1] * decay_step + G_f64[i] * dt
-        I_k = 2.0 * np.dot(G_f64 * dt, H) - np.dot(G_f64, G_f64) * dt ** 2
-        phi += B_n[k] * I_k
+        phi += B_n[k] * mode_integral(G_f64, dt, lam_n[k] * D)
 
     phi *= 0.5 * gamma ** 2
     return np.exp(-phi)

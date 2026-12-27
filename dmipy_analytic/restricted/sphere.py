@@ -10,6 +10,7 @@ from functools import lru_cache
 import numpy as np
 
 from .._extras import need
+from .._gaussian_phase import mode_integral
 from ..constants import GAMMA
 from .matrix_method import sphere_neumann_roots
 
@@ -207,7 +208,6 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     """
     G = np.asarray(G, dtype=np.float64)
     components = G[:, None] if G.ndim == 1 else G
-    n_t = components.shape[0]
     R = diameter / 2.0
     D = diffusivity
 
@@ -219,16 +219,7 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     for c in range(components.shape[1]):
         G_f64 = np.ascontiguousarray(components[:, c])     # one contiguous waveform per component (the dot products)
         for k in range(len(mu_k)):
-            lkd = lam_k[k] * D
-            decay_step = np.exp(-lkd * dt)
-
-            H = np.zeros(n_t)
-            H[0] = G_f64[0] * dt
-            for n in range(1, n_t):
-                H[n] = H[n - 1] * decay_step + G_f64[n] * dt
-
-            I_k = 2.0 * np.dot(G_f64 * dt, H) - np.dot(G_f64, G_f64) * dt ** 2
-            phi += B_k[k] * I_k
+            phi += B_k[k] * mode_integral(G_f64, dt, lam_k[k] * D)
 
     phi *= 0.5 * gamma ** 2
     return np.exp(-phi)

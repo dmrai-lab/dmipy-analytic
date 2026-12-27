@@ -16,6 +16,8 @@ The modules:
   (matrix) method and in closed form, the surface of a straight tube of any outline, and the water of a sheath;
 * :mod:`~dmipy_analytic.dde`: the double-diffusion-encoding signal against the angle between its two blocks, for
   Gaussian compartments (the summed b-tensor) and for the cylinder and the sphere (the matrix method);
+* :mod:`~dmipy_analytic.confined`: water in a harmonic potential under any gradient waveform, its closed forms for two and
+  four rectangular pulses and its average over the orientation of the confinement;
 * :mod:`~dmipy_analytic.exchange`: exchange between compartments and permeable membranes;
 * :mod:`~dmipy_analytic.bloch_torrey`: the one-dimensional Bloch-Torrey equation on layers between two walls, with
   membranes, surface relaxivity, relaxation, off-resonance and a background gradient, solved to a stated accuracy;
