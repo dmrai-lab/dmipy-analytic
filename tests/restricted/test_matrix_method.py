@@ -885,13 +885,20 @@ def test_scalar_signal_matches_stored_baseline():
                  "dense": (np.arange(80) - 39.5) / 256}
     for case in json.loads(data):
         expected = float.fromhex(case.pop("signal_hex"))
-        g = schedules[case.pop("schedule")]
-        actual = matrix_restricted_signal(g_axis=g, **case)
+        schedule = case.pop("schedule")
+        g = schedules[schedule]
         pore = MatrixPore(case["shape"], case["size_m"], case["D"], n_modes=case["n_modes"])
-        assert actual == abs(pore.signal(g, case["dt"]))
+        original_step = abs(pore.signal(g, case["dt"]))
         # Another processor or numerical library changes the last digits of expm and of the split-step
         # eigendecomposition: up to 1e-13 relative between the machines this has run on.
-        npt.assert_allclose(actual, expected, rtol=1e-11, atol=0)
+        npt.assert_allclose(original_step, expected, rtol=1e-11, atol=0)
+        target = 1e-4
+        actual = matrix_restricted_signal(g_axis=g, target_error=target, **case)
+        if schedule == "dense":
+            exact = abs(mm._echo(pore.lam, pore.D, pore.B[None], g[:, None], case["dt"]))
+            assert abs(actual - exact) <= target
+        else:
+            assert actual == original_step
 
 
 # ---- the default truncation follows the pore and the gradient --------------------------------------------------
@@ -1060,6 +1067,70 @@ def test_adaptive_projected_matrix_and_batch_share_selection():
     echo, pore_info = pore.signal(abs(g), args[0], refocus=(22,), return_info=True)
     assert abs(echo) == pytest.approx(single, abs=2e-13)
     assert pore_info.n_modes == info.n_modes
+
+
+def test_dense_split_cosine_matches_the_halving_table():
+    # These grid and diffusivity values reproduce the rounded sphere reference table.
+    dt, diffusivity, diameter = 79.872e-6, 1.9767e-9, 2e-6
+    g = 0.57 * np.cos(2 * np.pi * 200 * dt * np.arange(250))
+    levels = (1, 4, 8, 16, 32)
+    pore = MatrixPore("sphere", diameter, diffusivity, n_modes=(5, 5))
+    reference = [abs(pore.signal(np.repeat(g, n), dt / n)) for n in levels]
+    npt.assert_allclose(reference, [0.994604, 0.994815, 0.994826, 0.994829, 0.994830],
+                        rtol=0, atol=5e-7)
+
+    signal, info = matrix_restricted_signal("sphere", g, dt, diffusivity, diameter, return_info=True)
+    selected = MatrixPore("sphere", diameter, diffusivity, n_modes=info.n_modes)
+    coarse, middle, fine = [abs(selected.signal(np.repeat(g, n), dt / n)) for n in (1, 2, 4)]
+    assert abs(middle - coarse) > 1e-4
+    assert info.truncation_error < 2e-6
+    assert info.split_error == abs(fine - middle)
+    assert 2e-5 < info.split_error <= 1e-4
+    assert signal == fine
+    assert abs(signal - reference[-1]) <= 1e-4
+
+
+def test_dense_split_keeps_a_large_basis_error_separate():
+    dt, diameter = 20e-6, 8e-6
+    g = 0.57 * np.cos(2 * np.pi * 200 * dt * np.arange(1000))
+    modes = (1, 1)
+    pore = MatrixPore("sphere", diameter, D0, n_modes=modes)
+    with pytest.warns(UserWarning, match=r"n_modes=.*changes.*exceeding target_error"):
+        signal, info = matrix_restricted_signal("sphere", g, dt, D0, diameter, n_modes=modes, return_info=True)
+    assert info.n_modes == modes
+    finer = np.repeat(g, 2)
+    assert signal == abs(pore.signal(finer, dt / 2))
+    assert info.split_error == abs(signal - abs(pore.signal(g, dt)))
+    assert 0 < info.split_error < 2e-5
+    comparison = MatrixPore("sphere", diameter, D0, n_modes=info.comparison_modes)
+    assert info.truncation_error == abs(signal - abs(comparison.signal(finer, dt / 2)))
+    assert info.truncation_error > 1e-3
+
+
+def test_dense_plane_reports_the_split_with_fixed_modes():
+    dt, size, modes = 20e-6, 2e-6, 10
+    g = 0.57 * np.cos(2 * np.pi * 200 * dt * np.arange(250))
+    pore = MatrixPore("plane", size, D0, n_modes=modes)
+    coarse, fine = [abs(pore.signal(np.repeat(g, n), dt / n)) for n in (1, 2)]
+    signal, info = matrix_restricted_signal("plane", g, dt, D0, size, n_modes=modes, return_info=True)
+    assert signal == fine
+    assert 0 < info.split_error == abs(fine - coarse) < 1e-4
+    assert (info.n_modes, info.comparison_modes, info.truncation_error) == (None, None, None)
+
+
+@pytest.mark.parametrize("runs", [2, 64])
+@pytest.mark.parametrize(("shape", "modes"), [("plane", 10), ("cylinder", (4, 4)), ("sphere", (4, 4))])
+def test_scalar_exact_run_product_keeps_its_bits(shape, modes, runs):
+    dt, size = 0.25e-3, 5e-6
+    g = np.repeat(np.linspace(-0.57, 0.57, runs), 3)
+    pore = MatrixPore(shape, size, D0, n_modes=modes)
+    expected = float(abs(pore.signal(g, dt)))
+    signal, info = matrix_restricted_signal(shape, g, dt, D0, size, n_modes=modes, return_info=True)
+    assert signal.hex() == expected.hex()
+    if shape == "plane":
+        assert info is None
+    else:
+        assert tuple(info) == (modes, info.comparison_modes, info.truncation_error)
 
 
 @pytest.mark.parametrize("target", [None, 0, np.nan, True, 1.1])
