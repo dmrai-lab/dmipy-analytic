@@ -1147,6 +1147,13 @@ class ModeConvergence(NamedTuple):
     truncation_error: float
 
 
+class _SplitConvergence(NamedTuple):
+    n_modes: tuple[int, int] | None
+    comparison_modes: tuple[int, int] | None
+    truncation_error: float | None
+    split_error: float
+
+
 def _mode_pair(n_modes):
     modes = _real_array("n_modes", n_modes)
     if (modes.shape != (2,) or not np.all(np.isfinite(modes)) or np.any(modes != np.floor(modes))
@@ -1521,11 +1528,16 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, targ
     signs into the waveform.
 
     For cylinders and spheres, the default pair is refined until the change in magnitude at a larger basis is
-    within ``target_error`` (absolute), with headroom for the finite comparison basis. A supplied pair is used as given and warns if the measured change exceeds
-    the target. An unaffordable solve or comparison raises ValueError. Set ``return_info=True`` for
-    ``(signal, ModeConvergence)``. The measurement estimates basis truncation only. Resample a continuous waveform
-    to assess time discretisation separately. Planes retain their fixed cosine truncation and return ``None``
-    as mode information.
+    within ``target_error`` (absolute), with headroom for the finite comparison basis. A supplied pair is used as given
+    and warns if the measured change exceeds the target. Planes use a fixed cosine truncation.
+
+    Scalar waveforms with more than 64 constant runs use Strang splitting. Each halving repeats the same gradient
+    amplitudes, preserving the original piecewise-constant waveform. The finer result is returned once its absolute
+    change in magnitude at the same basis is within ``target_error``. An unaffordable solve or comparison raises
+    ValueError. Set ``return_info=True`` for ``(signal, info)``. For split waveforms, ``info.split_error`` is that measured
+    change, alongside the usual basis fields (all ``None`` for planes) measured at the returned time step. Exact
+    propagation returns ``ModeConvergence`` for round pores and ``None`` for planes. Resample a continuous waveform
+    separately to assess the effect of its original sampling.
     """
     g = _real_array("g_axis", g_axis)
     vector = g.ndim == 2
@@ -1536,7 +1548,61 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, targ
     dt = _physical_scalar("dt", dt)
     D = _physical_scalar("D", D, zero=True)
     size = _physical_scalar("size_m", size_m)
-    if vector:
+    if not vector and np.count_nonzero(g[1:] != g[:-1]) >= _MAX_EXACT_RUNS:
+        target = _physical_scalar("target_error", target_error)
+        if target > 1:
+            raise ValueError("target_error must be a positive absolute error at most 1")
+        fixed: int | tuple[int, int] | None = None
+        if shape == "plane":
+            modes = DEFAULT_MODES[shape] if n_modes is None else n_modes
+            if not isinstance(modes, (int, np.integer)):
+                raise ValueError(f"a plane has one mode index: n_modes is the count of cosine modes (an int), not {modes!r}")
+            fixed = int(modes)
+            _warn_runtime(shape, fixed, g, False, None, stacklevel=3)
+        elif n_modes is not None:
+            fixed = _mode_pair(n_modes)
+        # Compare bases at one time resolution, and time resolutions at one basis.
+        # Cache the previous level in case it already evaluated the selected basis.
+        previous: dict[int | tuple[int, int], float] = {}
+        while True:
+            finer = np.repeat(g, 2)
+            half_dt = dt / 2
+            current: dict[int | tuple[int, int], float] = {}
+
+            def solve(pair, *, amplitudes=finer, step=half_dt, cache=current):
+                if pair not in cache:
+                    pore = MatrixPore(shape, size, D, n_modes=pair)
+                    cache[pair] = float(abs(pore.signal(amplitudes, step)))
+                return cache[pair]
+
+            mode_info: ModeConvergence | None = None
+            pair: int | tuple[int, int]
+            if isinstance(fixed, int):
+                # The round-pore mode check enforces this work limit for its bases.
+                states = fixed + 1
+                if 2 * np.count_nonzero(finer) * states ** 2 > _MAX_MODE_WORK:
+                    raise ValueError("time split: refinement exceeds the resource limit")
+                pair = fixed
+            elif fixed is None:
+                _, mode_info = _checked_modes(shape, finer[:, None], half_dt, D, size, None, target, solve)
+                pair = mode_info.n_modes
+            else:
+                pair = fixed
+                if not _affordable(shape, pair, finer[:, None], half_dt, D, size, False):
+                    raise ValueError("time split: refinement exceeds the resource limit for n_modes")
+
+            coarse = solve(pair, amplitudes=g, step=dt, cache=previous)
+            signal = solve(pair)
+            split_error = abs(signal - coarse)
+            if not np.isfinite(split_error):
+                raise ValueError("time split produced a nonfinite convergence measurement")
+            if split_error <= target:
+                if isinstance(fixed, tuple):
+                    _, mode_info = _checked_modes(shape, finer[:, None], half_dt, D, size, pair, target, solve)
+                chosen, comparison, truncation = (None, None, None) if mode_info is None else mode_info
+                return (signal, _SplitConvergence(chosen, comparison, truncation, split_error)) if return_info else signal
+            g, dt, previous = finer, half_dt, current
+    elif vector:
         transverse = g[:, :2] if shape == "cylinder" else g
         axial = _free_axial_signal(g[:, 2], dt, D) if shape == "cylinder" else 1.0
         value, info = _checked_modes(shape, transverse, dt, D, size, n_modes, target_error,
