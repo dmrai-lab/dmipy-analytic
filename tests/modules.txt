@@ -1,6 +1,7 @@
 __init__.py
 _extras.py
 _gaussian_phase.py
+_nested_radial.py
 bloch_torrey.py
 confined.py
 constants.py
@@ -29,6 +30,7 @@ jax/restricted/sheath.py
 jax/restricted/sphere.py
 jax/restricted/surface.py
 kurtosis.py
+nested_walls.py
 orientation.py
 permeable_shell.py
 relaxation.py

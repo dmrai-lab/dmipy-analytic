@@ -1,14 +1,14 @@
 """``dmipy_analytic.jax`` mirrors the numpy modules: every module of forms has its twin module at the same path (the
 constants and the private helpers have none, nor have the finite-volume reference, a float64 oracle built on dense
-eigendecompositions, the harmonic well of ``confined`` and the one-mode step it shares, nor the
-ellipsoid, whose degree follows the asked accuracy)."""
+eigendecompositions, the harmonic well of ``confined`` and the one-mode step it shares, nor the ellipsoid
+and the layered pore, whose degree and number of modes follow the asked accuracy)."""
 from pathlib import Path
 
 import dmipy_analytic
 
 ROOT = Path(dmipy_analytic.__file__).parent
 WITHOUT_TWIN = {"__init__.py", "constants.py", "_extras.py", "permeable_shell.py", "confined.py", "_gaussian_phase.py",
-                "restricted/ellipsoid.py"}
+                "restricted/ellipsoid.py", "nested_walls.py", "_nested_radial.py"}
 
 
 def _modules(root):
