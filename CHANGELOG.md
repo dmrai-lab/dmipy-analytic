@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **`nested_walls`: a closed cylinder or sphere of any number of concentric layers with leaking walls.** Each layer has its
+  own diffusivity and T2, each wall its own permeability (zero seals it, `inf` takes it away; the outermost reflects).
+  `NestedWalls(geometry, layers, permeabilities).signal(waveform, read_times, initial_weights, tolerance=...)` gives the
+  signal of all water and of each layer at every read time, under any gradient waveform across the cylinder or in any
+  direction for the sphere, with its measured errors. Solved in the modes of the whole layered pore; the decay rates are
+  searched at the walls and counted by a second route, so that two rates that nearly touch are both found and a missing
+  one is refused (`SpectralCountMismatch`). Held against finite volumes written for the test, `permeable_shell` for one
+  wall, the plain and the hollow pore, and conservation and equal density at equilibrium. Needs the `special` extra.
 - **`restricted.ellipsoid`: water in a closed ellipsoid with three free half axes, under any gradient waveform.**
   `EllipsoidPore(half_axes, D).signal(g, dt, tolerance=1e-5)` solves the Bloch-Torrey equation in polynomials on the unit ball
   (the ellipsoid measured in its own half axes, with the diffusivity `D / a^2` along each), whose degree is raised until
