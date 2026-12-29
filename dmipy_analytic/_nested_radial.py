@@ -116,7 +116,7 @@ class RadialBlock:
 
         def equation(log_r, state):
             value, slope = state
-            return slope, (angular - k2 * exp(2 * log_r)) * value - damping * slope
+            return [slope, (angular - k2 * exp(2 * log_r)) * value - damping * slope]
 
         def record(_, state):
             nonlocal previous, crossings
