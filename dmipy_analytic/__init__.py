@@ -13,7 +13,8 @@ The modules:
 * :mod:`~dmipy_analytic.gaussian`: free diffusion, the stick, the zeppelin and the tensor;
 * :mod:`~dmipy_analytic.kurtosis`: the fourth-cumulant diffusion signal along a direction and for full tensors;
 * :mod:`~dmipy_analytic.restricted`: the plane, the cylinder, the sphere and the annulus pore, by the eigenmode
-  (matrix) method and in closed form, the surface of a straight tube of any outline, and the water of a sheath;
+  (matrix) method and in closed form, the ellipsoid, the surface of a straight tube of any outline, and the water of a
+  sheath;
 * :mod:`~dmipy_analytic.dde`: the double-diffusion-encoding signal against the angle between its two blocks, for
   Gaussian compartments (the summed b-tensor) and for the cylinder and the sphere (the matrix method);
 * :mod:`~dmipy_analytic.confined`: water in a harmonic potential under any gradient waveform, its closed forms for two and

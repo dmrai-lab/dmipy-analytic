@@ -4,6 +4,13 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **`restricted.ellipsoid`: water in a closed ellipsoid with three free half axes, under any gradient waveform.**
+  `EllipsoidPore(half_axes, D).signal(g, dt, tolerance=1e-5)` solves the Bloch-Torrey equation in polynomials on the unit ball
+  (the ellipsoid measured in its own half axes, with the diffusivity `D / a^2` along each), whose degree is raised until
+  the signal settles; the result states the degree and the last change. No root is searched. Settled for every random shape
+  between 1 and 100 um tried up to a phase of 9 from the centre to the surface; stronger short pulses are refused by name
+  (`DegreeNotSettled`). Held against the sphere's eigenmodes from any side, the tubes of a long cigar's sections, the
+  pore's form factor under two sharp pulses, and the surface law of short times. Needs the `special` extra.
 - **The signs of an extended-phase-graph pathway that winds through order zero are right.** There the state goes on as its conjugate
   partner; the intervals before kept their old sign, so `Pathway.eps_P`, `Pathway.intervals` and the `waveform` of
   `steady_state_pathways` did not add up to nought for such a pathway (a third of them at a flip of 24 degrees with a constant
