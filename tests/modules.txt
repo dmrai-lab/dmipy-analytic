@@ -34,6 +34,7 @@ permeable_shell.py
 relaxation.py
 restricted/__init__.py
 restricted/cylinder.py
+restricted/ellipsoid.py
 restricted/matrix_method.py
 restricted/plane.py
 restricted/sheath.py
