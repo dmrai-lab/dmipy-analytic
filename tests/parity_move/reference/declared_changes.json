@@ -414,32 +414,32 @@
   {
    "group": "g06_matrix_method",
    "key": "cylinder/6e-06/(8, 6)/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9847551717 before, 0.9847750697 with every step's own exponential, towards which the split goes (0.9847747568 at eight parts a step)"
   },
   {
    "group": "g06_matrix_method",
    "key": "cylinder/6e-06/None/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9847550632 before, 0.9847750542 with every step's own exponential, towards which the split goes (0.9847747370 at eight parts a step)"
   },
   {
    "group": "g06_matrix_method",
    "key": "plane/1.2e-05/None/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9644415737 before, 0.9644677204 with every step's own exponential, towards which the split goes (0.9644673109 at eight parts a step)"
   },
   {
    "group": "g06_matrix_method",
    "key": "plane/8e-06/16/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708484161 before, 0.9708726273 with every step's own exponential, towards which the split goes (0.9708722477 at eight parts a step)"
   },
   {
    "group": "g06_matrix_method",
    "key": "sphere/1e-05/(8, 6)/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708014660 before, 0.9708257068 with every step's own exponential, towards which the split goes (0.9708253276 at eight parts a step)"
   },
   {
    "group": "g06_matrix_method",
    "key": "sphere/1e-05/None/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708011956 before, 0.9708256085 with every step's own exponential, towards which the split goes (0.9708252248 at eight parts a step)"
   }
  ]
 }
