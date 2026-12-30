@@ -365,6 +365,14 @@ class BlochTorrey1D:
             place, still = U.T @ (weight * x), U.T @ (weight * omega)
             yield -lam, (self.gamma * place[:, None, None] * G2[None] + still[:, None, None]) * sign
 
+    def settled_parts(self, G, dt, *, refocus=()):
+        """Into how many equal parts ``sub_steps="auto"`` splits a step of the waveform ``G``, shape ``(n_t,)``: the number to state
+        for a traced waveform like it in the JAX twin."""
+        G = np.asarray(G, dtype=np.float64)
+        if G.ndim != 1:
+            raise ValueError(f"G is one waveform (n_t,), not an array of shape {G.shape}")
+        return self._settled(G[None], float(dt), {int(k) for k in refocus}, "auto")[1]
+
     def _settled(self, G2, dt, flips, sub_steps):
         """``(magnetisation, parts)`` for ``sub_steps`` as :meth:`signal` takes it: a number held to the forecast (the
         magnetisation then None, nothing was played), or ``"auto"`` halved until the loss stands still."""

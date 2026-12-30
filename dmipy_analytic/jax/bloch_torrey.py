@@ -10,7 +10,7 @@ applied. ``float64`` (``jax_enable_x64``) is the reference precision.
 
 **The step.** The numpy model settles how many parts a step of a concrete waveform takes, as its own ``signal`` does. Of a TRACED
 waveform nothing is measured: ``"auto"`` then plays the steps as they stand, and in a layer that the water crosses within
-a step the loss comes out too large. Settle the parts on a concrete waveform like it, and state them.
+a step the loss comes out too large. State the parts that ``BlochTorrey1D.settled_parts`` gives for a concrete waveform like it.
 """
 import jax
 import jax.numpy as jnp

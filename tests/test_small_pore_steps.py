@@ -179,6 +179,6 @@ def test_the_jax_twin_takes_the_same_parts():
         assert loss == pytest.approx(_plates(0.5e-6, PULSES, DT), rel=2e-3)
         with pytest.raises(ValueError, match="^step_too_long: with sub_steps=1 "):
             signal(plates, PULSES, DT, sub_steps=1)
-        traced = [1.0 - abs(complex(jax.jit(lambda g, k=k: signal(plates, g, DT, sub_steps=k))(PULSES))) for k in ("auto", 1, 256)]
+        traced = [1.0 - abs(complex(jax.jit(lambda g, k=k: signal(plates, g, DT, sub_steps=k))(PULSES))) for k in ("auto", 1, plates.settled_parts(PULSES, DT))]
     assert traced[0] == traced[1] > 3.9 * loss
     assert traced[2] == pytest.approx(loss, rel=1e-3)
