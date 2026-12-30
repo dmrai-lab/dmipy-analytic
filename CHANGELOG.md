@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **`BlochTorrey1D` and `PermeableShell` no longer lose too much in small pores.** Both split a step of the waveform in time, and
+  where water crosses the pore many times within one step the loss `1 - S` came out too large without a word: at steps of
+  0.1 ms and 2 um^2/ms, 25 times between plates 0.2 um apart, 4.0 times at 0.5 um, 1.32 times at 1 um and 1.006 times at 3 um; 5.0
+  times in a cylinder and 8.8 times in a sphere of 0.1 um radius. The signal itself looked right to 1e-6. `sub_steps` and
+  `n_sub` now default to `"auto"`: the parts of a step are forecast from the modes and doubled until the loss stands still to a
+  thousandth of itself, or refused by name (`step_too_long`). A stated number is played as stated, but refused, with the
+  number it takes, where the loss would be more than 1 per cent off. Water in a closed compartment is now kept to 1e-14
+  a step; before, the solver's rounding took 1.4e-7 in 15 ms at 800 cells across 0.2 um, more than the loss itself.
 - **The loss of a small pore under a waveform that changes at almost every step is right.** `MatrixPore.signal`, and with it
   `matrix_restricted_signal`, `matrix_restricted_batch` and `AnnulusPore`, split each step in time once a waveform had more
   than 64 stretches of constant gradient (ramps, a cosine). Where water crosses the pore within one step the loss `1 - S` came
