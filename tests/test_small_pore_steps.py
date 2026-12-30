@@ -2,6 +2,8 @@
 ``PermeableShell`` made it up to 25 times too large while the signal looked right to 1e-6 (dmrai-lab/dmipy-analytic).
 
 The exact loss between plates is the second-order sum over the cosine modes, written out here on its own."""
+import warnings
+
 import numpy as np
 import pytest
 
@@ -179,6 +181,13 @@ def test_the_jax_twin_takes_the_same_parts():
         assert loss == pytest.approx(_plates(0.5e-6, PULSES, DT), rel=2e-3)
         with pytest.raises(ValueError, match="^step_too_long: with sub_steps=1 "):
             signal(plates, PULSES, DT, sub_steps=1)
-        traced = [1.0 - abs(complex(jax.jit(lambda g, k=k: signal(plates, g, DT, sub_steps=k))(PULSES))) for k in ("auto", 1, plates.settled_parts(PULSES, DT))]
+        def loss_of(k):
+            return 1.0 - abs(complex(jax.jit(lambda g: signal(plates, g, DT, sub_steps=k))(PULSES)))
+
+        with pytest.warns(UserWarning, match="^split_not_measured: .*settled_parts"):
+            traced = [loss_of("auto")]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            traced += [loss_of(1), loss_of(plates.settled_parts(PULSES, DT))]
     assert traced[0] == traced[1] > 3.9 * loss
     assert traced[2] == pytest.approx(loss, rel=1e-3)

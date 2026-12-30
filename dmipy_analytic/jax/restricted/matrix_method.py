@@ -9,14 +9,15 @@ eigenvalues ``lam`` and position matrix ``B`` are those of :class:`dmipy_analyti
 
 **The split loses too much where water crosses the pore within one step.** At ``D dt / R^2`` of 0.2 the loss ``1 - S`` of a
 cylinder is 4 per cent too high, at 5 more than eight times, though the signal looks right. With concrete inputs the step is
-halved until the loss stands still, or the call is refused. A traced waveform cannot be measured: split its steps beforehand
-(repeat every amplitude ``k`` times at ``dt / k``) by the count :func:`settled_parts` gives for a concrete one like it. The
-numpy form is exact at every step.
+halved until the loss stands still, or the call is refused. A traced waveform cannot be measured: state the ``parts`` that
+:func:`settled_parts` gives for a concrete one like it, or the steps are played as they stand, with the warning
+``split_not_measured``. The numpy form is exact at every step.
 """
 import jax
 import jax.numpy as jnp
 import numpy as np
 
+from ..._strang import warn_unmeasured
 from ...constants import GAMMA
 from ...restricted.matrix_method import _SPLIT_LOSS_TOL, MatrixPore, _checked_modes, _physical_scalar, _real_array
 
@@ -86,18 +87,35 @@ def settled_parts(shape, g_axis, dt, D, size_m, *, n_modes):
                      "which takes the steps exactly")
 
 
-def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
+def _parts_of(shape, g_axis, dt, D, size_m, n_modes, stated):
+    """The parts of a step of a concrete waveform: the settled number, or the stated one where it is not smaller."""
+    settled = settled_parts(shape, g_axis, dt, D, size_m, n_modes=n_modes)
+    if stated is not None and stated < settled:
+        raise ValueError(f"split_not_converged: parts={stated} splits a step of {float(dt):.3g} s too coarsely for a {shape} of "
+                         f"{float(size_m):.3g} m; its loss stands still at {settled}")
+    return settled if stated is None else stated
+
+
+def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False, parts=None):
     """Strang-split signal of a projected schedule, with measured mode selection and step for concrete inputs.
 
     Supply a static ``n_modes`` pair when tracing a cylinder or sphere with JAX. Its convergence can be checked
     before tracing with ``return_info=True`` on concrete inputs. Planes retain the fixed cosine truncation. A traced
-    waveform is split at its own steps, whose error nothing measures: see the module's note and :func:`settled_parts`.
+    waveform is played with the ``parts`` stated for each of its steps, the number :func:`settled_parts` gives for a concrete one
+    like it; without them at its own steps, whose error nothing measures, with the warning ``split_not_measured``. For a
+    concrete waveform the parts are settled here, and fewer stated ones are refused.
     """
+    if parts is not None and (isinstance(parts, bool) or int(parts) != parts or parts < 1):
+        raise ValueError(f"parts is a positive integer, not {parts!r}")
     traced = any(isinstance(v, jax.core.Tracer) for v in (g_axis, dt, D))
     if shape == "plane" or traced:
         if shape != "plane" and (n_modes is None or return_info):
             raise ValueError("n_modes must be explicit under JAX tracing; check convergence on concrete inputs")
-        parts = 1 if traced else settled_parts(shape, g_axis, dt, D, size_m, n_modes=n_modes)
+        if not traced:
+            parts = _parts_of(shape, g_axis, dt, D, size_m, n_modes, parts)
+        elif parts is None:
+            warn_unmeasured("State parts: settled_parts gives them for a concrete waveform like it.")
+            parts = 1
         result = strang_signal(jnp.repeat(jnp.asarray(g_axis), parts), dt / parts, D, *_pore_modes(shape, size_m, n_modes))
         return (result, None) if return_info else result
 
@@ -114,21 +132,22 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, targ
     result, info = _checked_modes(shape, g[:, None], float(dt), float(D), size_m, n_modes, target_error, solve)
     if np.any(g):
         # the modes were chosen at the steps as given; their check is repeated at the steps the loss needs
-        parts = settled_parts(shape, g, dt, D, size_m, n_modes=info.n_modes)
+        parts = _parts_of(shape, g, dt, D, size_m, info.n_modes, parts)
         result, info = _checked_modes(shape, g[:, None], float(dt), float(D), size_m, info.n_modes, target_error,
                                       lambda pair: solve(pair, parts))
     return (jnp.asarray(result), info) if return_info else jnp.asarray(result)
 
 
-def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
-    """Strang-split signals over projected schedules, with optional per-schedule mode information."""
-    if shape == "plane" or any(isinstance(v, jax.core.Tracer) for v in (g_axes, dt, D)):
+def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False, parts=None):
+    """Strang-split signals over projected schedules, with optional per-schedule mode information; ``parts`` as in
+    :func:`matrix_restricted_signal`, settled for each concrete schedule."""
+    if any(isinstance(v, jax.core.Tracer) for v in (g_axes, dt, D)):
         def function(g):
             return matrix_restricted_signal(shape, g, dt, D, size_m, n_modes=n_modes,
-                                            target_error=target_error, return_info=return_info)
+                                            target_error=target_error, return_info=return_info, parts=parts)
 
         return jax.vmap(function)(jnp.asarray(g_axes))
     rows = [matrix_restricted_signal(shape, g, dt, D, size_m, n_modes=n_modes,
-                                     target_error=target_error, return_info=True) for g in g_axes]
+                                     target_error=target_error, return_info=True, parts=parts) for g in g_axes]
     signals = jnp.asarray([value for value, _ in rows])
     return (signals, tuple(info for _, info in rows)) if return_info else signals

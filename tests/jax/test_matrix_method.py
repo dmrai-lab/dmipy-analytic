@@ -11,10 +11,12 @@ waveform. The twin differs from the exact signal by the splitting error and by r
 * the rounding of the scan is ``n_t (2 N + 4) U64`` in float64 (a complex matrix-vector product with ``N`` modes twice
   per step and four elementwise operations), absolute on the unit scale of the state.
 """
+import warnings
+
 import numpy as np
 import pytest
 
-pytest.importorskip("jax")
+jax = pytest.importorskip("jax")
 pytest.importorskip("scipy.linalg")
 
 import jax.numpy as jnp
@@ -119,3 +121,47 @@ def test_a_concrete_waveform_is_split_until_the_loss_of_a_small_pore_stands_stil
         assert abs(twin / exact - 1) < 1e-3
         with pytest.raises(ValueError, match="^split_not_converged: .*takes the steps exactly"):
             jmm.matrix_restricted_signal(shape, jnp.asarray(g), 40 * dt, D, size / 5, n_modes=n_modes)
+
+
+SMALL = 0.1 * np.concatenate([np.ones(17), np.zeros(23), -np.ones(17)])          # 0.1 ms steps, two pulses
+
+
+def test_a_concrete_batch_for_plates_settles_the_parts_of_each_schedule():
+    """The batch went through ``vmap``, where nothing is concrete, and lost four times too much between plates of 0.5 um."""
+    gs = np.stack([SMALL, 0.3 * SMALL])
+    with x64():
+        got = 1.0 - np.asarray(jmm.matrix_restricted_batch("plane", jnp.asarray(gs), 1e-4, D, 0.5e-6))
+    want = 1.0 - np.asarray(mm.matrix_restricted_batch("plane", gs, 1e-4, D, 0.5e-6))
+    np.testing.assert_allclose(got, want, rtol=2e-3)
+
+
+def test_a_traced_waveform_says_that_its_steps_are_not_measured_unless_the_parts_are_stated():
+    def loss(**kw):
+        return 1.0 - float(jax.jit(lambda g: jmm.matrix_restricted_signal("plane", g, 1e-4, D, 0.5e-6, **kw))(SMALL))
+
+    want = 1.0 - float(mm.matrix_restricted_signal("plane", SMALL, 1e-4, D, 0.5e-6))
+    with x64():
+        with pytest.warns(UserWarning, match="^split_not_measured: .*settled_parts"):
+            assert loss() > 3.9 * want
+        parts = jmm.settled_parts("plane", SMALL, 1e-4, D, 0.5e-6, n_modes=None)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert loss(parts=parts) == pytest.approx(want, rel=2e-3)
+            batch = jax.jit(lambda g: jmm.matrix_restricted_batch("plane", g, 1e-4, D, 0.5e-6, parts=parts))(SMALL[None])
+            assert 1.0 - float(batch[0]) == pytest.approx(want, rel=2e-3)
+            jmm.matrix_restricted_signal("plane", SMALL, 1e-4, D, 0.5e-6)              # a concrete one has nothing to say
+
+
+@pytest.mark.parametrize("shape,n_modes", [("plane", None), ("cylinder", (8, 6))])
+def test_stated_parts_are_held_to_the_settled_number_for_a_concrete_waveform(shape, n_modes):
+    args = (shape, SMALL, 1e-4, D, 0.5e-6)
+    with x64():
+        settled = jmm.settled_parts(*args, n_modes=n_modes)
+        with pytest.raises(ValueError, match=rf"^split_not_converged: parts={settled // 2} .* stands still at {settled}$"):
+            jmm.matrix_restricted_signal(*args, n_modes=n_modes, parts=settled // 2)
+        same, finer = (float(jmm.matrix_restricted_signal(*args, n_modes=n_modes, parts=k)) for k in (settled, 2 * settled))
+        assert same == float(jmm.matrix_restricted_signal(*args, n_modes=n_modes)) != finer
+        assert finer == pytest.approx(same, abs=1e-3 * (1.0 - same))
+    for bad in (0, 1.5, True):
+        with pytest.raises(ValueError, match="^parts is a positive integer"):
+            jmm.matrix_restricted_signal(*args, n_modes=n_modes, parts=bad)

@@ -6,11 +6,20 @@ whole kick instead of averaging it away, and the LOSS comes out too large, by ``
 both losses are sums over the modes, so their ratio costs no propagation: :func:`loss_ratio`."""
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 LOSS_TOL = 1e-3          #: the relative error of the loss at which the halving stops
 CHECKED_TOL = 1e-2       #: a stated number of parts whose forecast is off by more than this is refused
 MAX_PARTS = 4096         #: the parts of a step beyond which the solvers refuse instead of going on
+
+
+def warn_unmeasured(way_out):
+    """Say, once per tracing, that the steps of a traced waveform are played as they stand."""
+    warnings.warn("split_not_measured: the waveform is traced, so nothing measures how many parts its steps need; they are played "
+                  "as they stand, and the loss of a pore that water crosses within a step comes out too large (25 times "
+                  f"at 0.2 um and 0.1 ms). {way_out}", UserWarning, stacklevel=3)
 
 
 def keep_water(rates, U, sqrt_w, compartment):

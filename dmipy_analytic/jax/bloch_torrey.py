@@ -9,12 +9,14 @@ permeability breakpoint the state is carried into the next interval's eigenbasis
 applied. ``float64`` (``jax_enable_x64``) is the reference precision.
 
 **The step.** The numpy model settles how many parts a step of a concrete waveform takes, as its own ``signal`` does. Of a TRACED
-waveform nothing is measured: ``"auto"`` then plays the steps as they stand, and in a layer that the water crosses within
+waveform nothing is measured: ``"auto"`` then plays the steps as they stand, with the warning ``split_not_measured``, and in a layer that the water crosses within
 a step the loss comes out too large. State the parts that ``BlochTorrey1D.settled_parts`` gives for a concrete waveform like it.
 """
 import jax
 import jax.numpy as jnp
 import numpy as np
+
+from .._strang import warn_unmeasured
 
 __all__ = ["signal"]
 
@@ -33,6 +35,8 @@ def signal(model, G, dt, *, refocus=(), sub_steps="auto", pool="total"):
     if any(k < 0 or k > n_t for k in flips) or len(set(flips)) != len(flips):
         raise ValueError(f"refocus holds distinct step indices in [0, {n_t}], not {tuple(refocus)!r}")
     if isinstance(G, jax.core.Tracer):
+        if sub_steps == "auto":
+            warn_unmeasured("State sub_steps: BlochTorrey1D.settled_parts gives them for a concrete waveform like it.")
         sub = 1 if sub_steps == "auto" else int(sub_steps)
         if sub < 1:
             raise ValueError(f"sub_steps is a positive integer, not {sub_steps!r}")

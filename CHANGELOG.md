@@ -4,6 +4,12 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **A traced waveform says when its steps are not measured.** The JAX twins of `BlochTorrey1D.signal` and
+  `matrix_restricted_signal` settle the parts of a step on concrete waveforms; under tracing they played the steps as they
+  stand and only the documentation said so. They now warn, once a tracing, by name (`split_not_measured`), unless the parts
+  are stated: `sub_steps` for the one, the new `parts` for the other, from `settled_parts` of each. For a concrete
+  waveform fewer parts than it needs are refused. The twin's `matrix_restricted_batch` for plates settles each concrete
+  schedule too; it lost four times too much between plates of 0.5 um at 0.1 ms.
 - **`BlochTorrey1D` and `PermeableShell` no longer lose too much in small pores.** Both split a step of the waveform in time, and
   where water crosses the pore many times within one step the loss `1 - S` came out too large without a word: at steps of
   0.1 ms and 2 um^2/ms, 25 times between plates 0.2 um apart, 4.0 times at 0.5 um, 1.32 times at 1 um and 1.006 times at 3 um; 5.0
