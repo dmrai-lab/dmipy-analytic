@@ -410,6 +410,36 @@
    "group": "g04_epg",
    "key": "splice_140/pathways_all/7/eps_P",
    "reason": "the pathway winds through order zero, where the signs of the intervals before were left unturned; they now add up with the windings to nought (tests/test_epg.py holds them to turning magnetisation vectors)"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/signal/ogse",
+   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/signal/ogse",
+   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/signal/ogse",
+   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/signal/ogse",
+   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/signal/ogse",
+   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/signal/ogse",
+   "reason": "the cosine changes at almost every step, and each step was split once in time; every step now takes its own exponential, and the value moves by the split's error (2e-5 to 2.6e-5)"
   }
  ]
 }

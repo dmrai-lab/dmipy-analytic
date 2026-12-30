@@ -6,15 +6,24 @@ matrix ``B``), half a step of diffusion. It is differentiable in the diffusivity
 eigenvalues ``lam`` and position matrix ``B`` are those of :class:`dmipy_analytic.restricted.matrix_method.MatrixPore`
 (they depend on the shape, the size and the number of modes, and not on the diffusivity), computed once on the host;
 ``float64`` (``jax_enable_x64``) is the reference precision.
+
+**The split loses too much where water crosses the pore within one step.** At ``D dt / R^2`` of 0.2 the loss ``1 - S`` of a
+cylinder is 4 per cent too high, at 5 more than eight times, though the signal looks right. With concrete inputs the step is
+halved until the loss stands still, or the call is refused. A traced waveform cannot be measured: split its steps beforehand
+(repeat every amplitude ``k`` times at ``dt / k``) by the count :func:`settled_parts` gives for a concrete one like it. The
+numpy form is exact at every step.
 """
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from ...constants import GAMMA
-from ...restricted.matrix_method import MatrixPore, _checked_modes, _physical_scalar, _real_array
+from ...restricted.matrix_method import _SPLIT_LOSS_TOL, MatrixPore, _checked_modes, _physical_scalar, _real_array
 
-__all__ = ["strang_signal", "matrix_restricted_signal", "matrix_restricted_batch"]
+__all__ = ["strang_signal", "settled_parts", "matrix_restricted_signal", "matrix_restricted_batch"]
+
+#: The most parts a step is split into before the call is refused.
+_MAX_PARTS = 256
 
 
 def strang_signal(g_axis, dt, diffusivity, lam, beta, U):
@@ -58,16 +67,38 @@ def _pore_modes(shape, size_m, n_modes):
     return jnp.asarray(pore.lam), jnp.asarray(beta), jnp.asarray(U)
 
 
+def settled_parts(shape, g_axis, dt, D, size_m, *, n_modes):
+    """Into how many equal parts each step of a concrete waveform must be split so that halving them once more moves the loss
+    ``1 - S`` by no more than one part in a thousand (or the signal by less than the precision in use resolves). Refused by
+    name above 256: use the numpy form, which takes the steps exactly."""
+    g, modes = jnp.asarray(g_axis), _pore_modes(shape, size_m, n_modes)
+    resolution = 64.0 * len(modes[0]) * float(jnp.finfo(modes[0].dtype).eps)
+    value, parts, moved = strang_signal(g, dt, D, *modes), 1, 0.0
+    while parts < _MAX_PARTS:
+        parts *= 2
+        finer = strang_signal(jnp.repeat(g, parts), dt / parts, D, *modes)
+        moved = abs(float(finer) - float(value))
+        if moved <= max(_SPLIT_LOSS_TOL * abs(1.0 - float(finer)), resolution):
+            return parts
+        value = finer
+    raise ValueError(f"split_not_converged: a step of {float(dt):.3g} s is long for a {shape} of {float(size_m):.3g} m, and splitting "
+                     f"it into {parts} still moves the signal by {moved:.2g}: use dmipy_analytic.restricted.matrix_method, "
+                     "which takes the steps exactly")
+
+
 def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
-    """Strang-split signal of a projected schedule, with measured mode selection for concrete inputs.
+    """Strang-split signal of a projected schedule, with measured mode selection and step for concrete inputs.
 
     Supply a static ``n_modes`` pair when tracing a cylinder or sphere with JAX. Its convergence can be checked
-    before tracing with ``return_info=True`` on concrete inputs. Planes retain the fixed cosine truncation.
+    before tracing with ``return_info=True`` on concrete inputs. Planes retain the fixed cosine truncation. A traced
+    waveform is split at its own steps, whose error nothing measures: see the module's note and :func:`settled_parts`.
     """
-    if shape == "plane" or any(isinstance(v, jax.core.Tracer) for v in (g_axis, dt, D)):
+    traced = any(isinstance(v, jax.core.Tracer) for v in (g_axis, dt, D))
+    if shape == "plane" or traced:
         if shape != "plane" and (n_modes is None or return_info):
             raise ValueError("n_modes must be explicit under JAX tracing; check convergence on concrete inputs")
-        result = strang_signal(jnp.asarray(g_axis), dt, D, *_pore_modes(shape, size_m, n_modes))
+        parts = 1 if traced else settled_parts(shape, g_axis, dt, D, size_m, n_modes=n_modes)
+        result = strang_signal(jnp.repeat(jnp.asarray(g_axis), parts), dt / parts, D, *_pore_modes(shape, size_m, n_modes))
         return (result, None) if return_info else result
 
     g = _real_array("g_axis", g_axis)
@@ -77,10 +108,15 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, targ
     D = _physical_scalar("D", D, zero=True)
     size_m = _physical_scalar("size_m", size_m)
 
-    def solve(pair):
-        return strang_signal(jnp.asarray(g), dt, D, *_pore_modes(shape, size_m, pair))
+    def solve(pair, parts=1):
+        return strang_signal(jnp.repeat(jnp.asarray(g), parts), dt / parts, D, *_pore_modes(shape, size_m, pair))
 
     result, info = _checked_modes(shape, g[:, None], float(dt), float(D), size_m, n_modes, target_error, solve)
+    if np.any(g):
+        # the modes were chosen at the steps as given; their check is repeated at the steps the loss needs
+        parts = settled_parts(shape, g, dt, D, size_m, n_modes=info.n_modes)
+        result, info = _checked_modes(shape, g[:, None], float(dt), float(D), size_m, info.n_modes, target_error,
+                                      lambda pair: solve(pair, parts))
     return (jnp.asarray(result), info) if return_info else jnp.asarray(result)
 
 

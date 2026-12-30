@@ -77,9 +77,9 @@ def test_the_signal_is_differentiable_in_the_diffusivity():
         slope = float(jax.grad(lambda d: jmm.matrix_restricted_signal(
             "plane", jnp.asarray(g), dt, d, 4e-6, n_modes=8))(D))
         step = 1e-12
-        finite = float((jmm.matrix_restricted_signal("plane", jnp.asarray(g), dt, D + step, 4e-6, n_modes=8)
-                        - jmm.matrix_restricted_signal("plane", jnp.asarray(g), dt, D - step, 4e-6, n_modes=8))
-                       / (2 * step))
+        modes = jmm._pore_modes("plane", 4e-6, 8)                      # a traced waveform is split at its own steps
+        finite = float((jmm.strang_signal(jnp.asarray(g), dt, D + step, *modes)
+                        - jmm.strang_signal(jnp.asarray(g), dt, D - step, *modes)) / (2 * step))
     assert slope == pytest.approx(finite, rel=1e-5)
 
 
@@ -87,7 +87,9 @@ def test_concrete_defaults_report_the_measured_strang_truncation():
     g = jnp.asarray(np.repeat([0.3, 0.0, -0.3], [4, 8, 4]))
     args = (0.5e-3, 2e-9, 20e-6)
     result, info = jmm.matrix_restricted_signal("cylinder", g, *args, return_info=True)
-    larger = jmm.strang_signal(g, args[0], args[1], *jmm._pore_modes("cylinder", args[2], info.comparison_modes))
+    parts = jmm.settled_parts("cylinder", g, *args, n_modes=info.n_modes)
+    larger = jmm.strang_signal(jnp.repeat(g, parts), args[0] / parts, args[1],
+                               *jmm._pore_modes("cylinder", args[2], info.comparison_modes))
     assert info.truncation_error == float(abs(result - larger))
     assert info.truncation_error <= 1e-4
     batch, measured = jmm.matrix_restricted_batch("cylinder", jnp.stack([g, g / 2]), *args, return_info=True)
@@ -103,3 +105,17 @@ def test_traced_waveform_requires_a_static_pair():
         jax.jit(lambda wave: jmm.matrix_restricted_signal("sphere", wave, 1e-4, D, 20e-6))(g)
     assert jax.jit(lambda wave: jmm.matrix_restricted_signal("sphere", wave, 1e-4, D, 20e-6,
                                                              n_modes=(4, 3)))(g) > 0
+
+
+@pytest.mark.parametrize("shape, size, n_modes", [("plane", 1e-6, 12), ("cylinder", 1e-6, (4, 4)), ("sphere", 1e-6, (4, 4))])
+def test_a_concrete_waveform_is_split_until_the_loss_of_a_small_pore_stands_still(shape, size, n_modes):
+    dt = 25e-6
+    g = 0.28 * np.sin(np.linspace(0.0, 4 * np.pi, 400))
+    exact = 1 - abs(mm.MatrixPore(shape, size, D, n_modes=n_modes).signal(g, dt))
+    with x64():
+        once = 1 - float(jmm.strang_signal(jnp.asarray(g), dt, D, *jmm._pore_modes(shape, size, n_modes)))
+        twin = 1 - float(jmm.matrix_restricted_signal(shape, jnp.asarray(g), dt, D, size, n_modes=n_modes))
+        assert abs(once / exact - 1) > 0.015, "the case must show the fault"
+        assert abs(twin / exact - 1) < 1e-3
+        with pytest.raises(ValueError, match="^split_not_converged: .*takes the steps exactly"):
+            jmm.matrix_restricted_signal(shape, jnp.asarray(g), 40 * dt, D, size / 5, n_modes=n_modes)

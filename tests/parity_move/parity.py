@@ -33,6 +33,9 @@ ENV = {
 PACKAGES = ("dmipy-replay", "dmipy-sim", "dmipy-analytic")
 """The packages a record names, with the commit each was installed from."""
 MAX_DECLARED_RTOL = 1e-12
+#: A declared complex number is a signal after some thousand matrix products: its last digits are the processor's and the
+#: BLAS build's (6e-13 at most between eight environments), so it is held to this, on the modulus of the difference.
+DECLARED_COMPLEX_RTOL = 1e-11
 
 
 def _env(cache, spelling):
@@ -231,8 +234,8 @@ def _declared_entry_error(entry):
     import numpy as np
     if entry is None:
         return "declared, but not in the committed reference"
-    if entry["kind"] != "array" or np.dtype(entry["dtype"]).kind != "f":
-        return "a declared change requires a floating-point array"
+    if entry["kind"] != "complex" and (entry["kind"] != "array" or np.dtype(entry["dtype"]).kind != "f"):
+        return "a declared change requires a floating-point array or a complex number"
     return None
 
 
@@ -260,7 +263,7 @@ def _ratio(delta, r):
 
 
 def _declared_diffs(k, entry_new, arr_new, committed_dir, group, rtol):
-    """Differences of the declared array ``k`` from the committed reference: its kind, dtype and shape must be the
+    """Differences of the declared array (or complex number, whose modulus of the difference counts) ``k`` from the committed reference: its kind, dtype and shape must be the
     committed ones and every element within ``rtol`` of it (relative to the committed element, so a zero stays zero)."""
     import numpy as np
     c = _load(committed_dir, group)
@@ -268,6 +271,11 @@ def _declared_diffs(k, entry_new, arr_new, committed_dir, group, rtol):
     error = _declared_entry_error(ec)
     if error:
         return [f"{k}: {error}"]
+    if ec["kind"] == entry_new["kind"] == "complex":
+        new, ref = complex(entry_new["value"]), complex(ec["value"])
+        if abs(new - ref) <= DECLARED_COMPLEX_RTOL * abs(ref):
+            return []
+        return [f"{k}: declared change beyond its tolerance {DECLARED_COMPLEX_RTOL:g}: {new} against the committed {ref}"]
     if entry_new["kind"] != "array" or {x: ec.get(x) for x in ("kind", "dtype", "shape")} != \
             {x: entry_new.get(x) for x in ("kind", "dtype", "shape")}:
         return [f"{k}: declared, but its kind, dtype or shape is not the committed reference's"]

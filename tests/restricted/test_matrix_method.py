@@ -889,14 +889,14 @@ def test_scalar_signal_matches_stored_baseline():
         g = schedules[schedule]
         pore = MatrixPore(case["shape"], case["size_m"], case["D"], n_modes=case["n_modes"])
         original_step = abs(pore.signal(g, case["dt"]))
-        # Another processor or numerical library changes the last digits of expm and of the split-step
-        # eigendecomposition: up to 1e-13 relative between the machines this has run on.
-        npt.assert_allclose(original_step, expected, rtol=1e-11, atol=0)
+        exact = abs(mm._echo(pore.lam, pore.D, pore.B[None], g[:, None], case["dt"]))
+        # Another processor or numerical library changes the last digits of expm: up to 1e-13 relative between the
+        # machines this has run on. The stored dense values are those of one time split a step.
+        npt.assert_allclose(original_step, exact if schedule == "dense" else expected, rtol=1e-11, atol=0)
         target = 1e-4
         actual = matrix_restricted_signal(g_axis=g, target_error=target, **case)
         if schedule == "dense":
-            exact = abs(mm._echo(pore.lam, pore.D, pore.B[None], g[:, None], case["dt"]))
-            assert abs(actual - exact) <= target
+            assert abs(actual - exact) <= 1e-11 < abs(expected - exact)
         else:
             assert actual == original_step
 
@@ -1070,23 +1070,24 @@ def test_adaptive_projected_matrix_and_batch_share_selection():
 
 
 def test_dense_split_cosine_matches_the_halving_table():
-    # These grid and diffusivity values reproduce the rounded sphere reference table.
+    # These grid and diffusivity values reproduce the rounded sphere reference table of the split: 0.994604 at the
+    # steps as given, 0.994830 at a 32nd of them.
     dt, diffusivity, diameter = 79.872e-6, 1.9767e-9, 2e-6
     g = 0.57 * np.cos(2 * np.pi * 200 * dt * np.arange(250))
-    levels = (1, 4, 8, 16, 32)
     pore = MatrixPore("sphere", diameter, diffusivity, n_modes=(5, 5))
-    reference = [abs(pore.signal(np.repeat(g, n), dt / n)) for n in levels]
-    npt.assert_allclose(reference, [0.994604, 0.994815, 0.994826, 0.994829, 0.994830],
-                        rtol=0, atol=5e-7)
+    reference = [abs(mm._strang(pore.lam, diffusivity, pore._beta, pore._U, np.repeat(g, n), dt / n, set()))
+                 for n in (1, 4, 8, 16, 32)]
+    npt.assert_allclose(reference, [0.994604, 0.994815, 0.994826, 0.994829, 0.994830], rtol=0, atol=5e-7)
+    levels = [abs(pore.signal(np.repeat(g, n), dt / n)) for n in (1, 4, 8)]
+    npt.assert_allclose(levels, levels[0], rtol=0, atol=1e-11)
+    assert abs(levels[0] - reference[-1]) < 1e-6
 
     signal, info = matrix_restricted_signal("sphere", g, dt, diffusivity, diameter, return_info=True)
-    selected = MatrixPore("sphere", diameter, diffusivity, n_modes=info.n_modes)
-    coarse, middle, fine = [abs(selected.signal(np.repeat(g, n), dt / n)) for n in (1, 2, 4)]
-    assert abs(middle - coarse) > 1e-4
     assert info.truncation_error < 2e-6
-    assert info.split_error == abs(fine - middle)
-    assert 2e-5 < info.split_error <= 1e-4
+    assert info.split_error < 1e-11
+    fine = abs(MatrixPore("sphere", diameter, diffusivity, n_modes=info.n_modes).signal(np.repeat(g, 2), dt / 2))
     assert signal == fine
+    assert abs(signal - levels[0]) < 5e-6
     assert abs(signal - reference[-1]) <= 1e-4
 
 
@@ -1101,7 +1102,7 @@ def test_dense_split_keeps_a_large_basis_error_separate():
     finer = np.repeat(g, 2)
     assert signal == abs(pore.signal(finer, dt / 2))
     assert info.split_error == abs(signal - abs(pore.signal(g, dt)))
-    assert 0 < info.split_error < 2e-5
+    assert info.split_error < 1e-11
     comparison = MatrixPore("sphere", diameter, D0, n_modes=info.comparison_modes)
     assert info.truncation_error == abs(signal - abs(comparison.signal(finer, dt / 2)))
     assert info.truncation_error > 1e-3
@@ -1114,8 +1115,100 @@ def test_dense_plane_reports_the_split_with_fixed_modes():
     coarse, fine = [abs(pore.signal(np.repeat(g, n), dt / n)) for n in (1, 2)]
     signal, info = matrix_restricted_signal("plane", g, dt, D0, size, n_modes=modes, return_info=True)
     assert signal == fine
-    assert 0 < info.split_error == abs(fine - coarse) < 1e-4
+    assert info.split_error == abs(fine - coarse) < 1e-11
     assert (info.n_modes, info.comparison_modes, info.truncation_error) == (None, None, None)
+
+
+# ---- a waveform that changes at almost every step, in a pore that water crosses within one -----------------------
+
+SHORT, SMALL_D = 25e-6, 2e-9
+
+
+def _ramped_cosine(peak, steps=2000, hertz=60.0):
+    """A cosine with ramps of 0.5 ms, balanced: a new amplitude at almost every one of its steps of 25 us."""
+    t = (np.arange(steps) + 0.5) * SHORT
+    g = np.cos(2 * np.pi * hertz * t) * np.minimum(1.0, np.minimum(t, steps * SHORT - t) / 0.5e-3)
+    g -= g.mean()
+    return peak * g / np.abs(g).max()
+
+
+def _loss_of_a_small_pore(shape, size, g, dt, orders=80):
+    """``-ln S`` to second order in the gradient, for constant steps and exact in time: this test's own sum over the modes
+    (the loss is so small here that the next order is nothing). ``a`` is twice the mode's share of the mean square place."""
+    n = np.arange(orders)
+    if shape == "plane":
+        k = (2 * n + 1) * np.pi / size
+        a = 8 * size**2 / ((2 * n + 1) * np.pi) ** 4
+    else:
+        from scipy.optimize import brentq
+        from scipy.special import jnp_zeros, spherical_jn
+
+        slope = lambda x: spherical_jn(1, x, derivative=True)
+        x = jnp_zeros(1, orders) if shape == "cylinder" else np.array(
+            [brentq(slope, 1.0 if i == 0 else i * np.pi, (i + 1) * np.pi) for i in range(orders)])
+        k = x / (size / 2)
+        a = 2 * (size / 2) ** 2 / (x**2 * (x**2 - (1 if shape == "cylinder" else 2)))
+    rate = SMALL_D * k**2
+    keep, inside = np.exp(-rate * dt), -np.expm1(-rate * dt) / rate
+    memory, loss = np.zeros(orders), 0.0
+    for amplitude in g:
+        loss += float(a @ (amplitude * (memory * inside + amplitude * (dt - inside) / rate)))
+        memory = memory * keep + amplitude * inside
+    return GAMMA**2 * loss
+
+
+@pytest.mark.parametrize("size", [0.2e-6, 0.5e-6, 1e-6])
+@pytest.mark.parametrize(("shape", "modes"), [("plane", 24), ("cylinder", (8, 6)), ("sphere", (8, 6))])
+def test_the_loss_of_a_small_pore_under_a_dense_waveform_is_the_exact_one(shape, modes, size):
+    """One time split a step gave the tube of 0.2 um 8.6 times the loss, the ball 10.9 and the plates 6.3 times, while the
+    signal looked right to 1e-5; the checked function, which halved the step once, 3 to 5 times."""
+    g = _ramped_cosine(0.28)
+    exact = _loss_of_a_small_pore(shape, size, g, SHORT)
+    pore = MatrixPore(shape, size, SMALL_D, n_modes=modes)
+    split = 1 - abs(mm._strang(pore.lam, SMALL_D, pore._beta, pore._U, g, SHORT, set()))
+    assert split / exact > {0.2e-6: 6, 0.5e-6: 1.2, 1e-6: 1.02}[size], "the case must show the fault"
+    assert -np.log(abs(pore.signal(g, SHORT))) == pytest.approx(exact, rel=2e-3)
+    assert -np.log(matrix_restricted_signal(shape, g, SHORT, SMALL_D, size)) == pytest.approx(exact, rel=2e-3)
+
+
+@pytest.mark.parametrize("refocus", [(), (40, 77), (0, 100)])
+def test_a_dense_waveform_is_the_product_of_its_steps(refocus):
+    g = 0.4 * np.sin(np.arange(100.0) ** 1.1)
+    g[30:35] = 0.0
+    pores = [MatrixPore("plane", 6e-6, SMALL_D, n_modes=20), MatrixPore("cylinder", 0.4e-6, SMALL_D, n_modes=(4, 4)),
+             MatrixPore("sphere", 30e-6, SMALL_D, n_modes=(8, 6)), mm.AnnulusPore(1e-6, 0.6e-6, SMALL_D, n_modes=(4, 3))]
+    for pore in pores:
+        for dt in (SHORT, 1e-3):
+            product = mm._echo(pore.lam, pore.D, pore.B[None], g[:, None], dt, refocus=refocus)
+            assert abs(pore.signal(g, dt, refocus=refocus) - product) < 1e-10    # rounding, in a very small pore
+
+
+@pytest.mark.parametrize("reach", [1e-6, 0.3, 4.0, 30.0])
+def test_the_table_of_steps_keeps_its_stated_error(reach):
+    """The exponential of one step at amplitudes between the nodes, for a phase per step from nothing to five turns."""
+    pore = MatrixPore("cylinder", 2e-6, SMALL_D, n_modes=(5, 4))
+    peak = reach / (GAMMA * SHORT * np.abs(pore._beta).max())
+    assert mm._table_nodes(reach) % 2 == 0
+    for share in (1.0, -0.77, 0.313, 0.011):
+        one = mm._dense_steps(pore.lam, SMALL_D, pore.B, np.array([share * peak, -peak, peak]), SHORT, set(), reach)
+        steps = [linalg.expm(-SHORT * mm._generator(SMALL_D, pore.lam, pore.B[None], (a * peak,))) for a in (share, -1.0, 1.0)]
+        assert abs(one - (steps[2] @ steps[1] @ steps[0])[0, 0]) < 1e-13
+
+
+def test_a_basis_too_large_for_the_table_is_split_until_its_loss_stands_still(monkeypatch):
+    g = _ramped_cosine(0.28, steps=600)
+    pore = MatrixPore("cylinder", 1e-6, SMALL_D, n_modes=(4, 4))
+    exact = 1 - abs(pore.signal(g, SHORT))
+    once = 1 - abs(mm._strang(pore.lam, SMALL_D, pore._beta, pore._U, g, SHORT, set()))
+    monkeypatch.setattr(mm, "_MAX_TABLE_WORK", 0)
+    refined = 1 - abs(pore.signal(g, SHORT))
+    assert abs(once / exact - 1) > 0.02
+    assert abs(refined / exact - 1) < 1e-3
+    played = np.r_[g[:300], -g[300:]]                  # as played, a 180 in the middle
+    assert 1 - abs(pore.signal(played, SHORT, refocus=(300,))) == pytest.approx(refined, rel=1e-9)
+    small = MatrixPore("cylinder", 0.1e-6, SMALL_D, n_modes=(4, 4))
+    with pytest.raises(ValueError, match="^split_not_converged: "):
+        small.signal(g, 8 * SHORT)
 
 
 @pytest.mark.parametrize("runs", [2, 64])

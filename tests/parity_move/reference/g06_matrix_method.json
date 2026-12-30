@@ -46,7 +46,7 @@
   },
   "cylinder/6e-06/(8, 6)/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9847551716578514-3.2786273695961654e-16j)"
+   "value": "(0.9847750696956927+0j)"
   },
   "cylinder/6e-06/(8, 6)/signal/one_step": {
    "kind": "complex",
@@ -105,7 +105,7 @@
   },
   "cylinder/6e-06/None/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9847550631932757-9.421716878899034e-17j)"
+   "value": "(0.9847750541724869+0j)"
   },
   "cylinder/6e-06/None/signal/one_step": {
    "kind": "complex",
@@ -200,7 +200,7 @@
   },
   "plane/1.2e-05/None/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9644415736671577+5.538104697055957e-16j)"
+   "value": "(0.9644677203570162+9.665838797300233e-20j)"
   },
   "plane/1.2e-05/None/signal/one_step": {
    "kind": "complex",
@@ -252,7 +252,7 @@
   },
   "plane/8e-06/16/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9708484161278468+6.028164079019405e-16j)"
+   "value": "(0.9708726273427885+3.236738478521832e-20j)"
   },
   "plane/8e-06/16/signal/one_step": {
    "kind": "complex",
@@ -316,7 +316,7 @@
   },
   "sphere/1e-05/(8, 6)/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9708014659556741-4.544975507059235e-16j)"
+   "value": "(0.9708257067781325+0j)"
   },
   "sphere/1e-05/(8, 6)/signal/one_step": {
    "kind": "complex",
@@ -375,7 +375,7 @@
   },
   "sphere/1e-05/None/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9708011955985294-6.288643650959047e-16j)"
+   "value": "(0.9708256085228694+0j)"
   },
   "sphere/1e-05/None/signal/one_step": {
    "kind": "complex",

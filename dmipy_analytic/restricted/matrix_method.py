@@ -15,8 +15,10 @@ its short-delta limit.
 A piecewise-constant waveform has a handful of distinct RUNS of constant amplitude, so the exact product costs one
 matrix exponential per run (:func:`_runs`) rather than one per sample -- a slew-limited PGSE has a few amplitudes from
 its ramps but just as few runs and stays exact at that cost. A waveform whose amplitude changes at (almost) every
-sample (an OGSE cosine) is genuinely dense; past ``_MAX_EXACT_RUNS`` runs the signal is a Strang split of the
-diffusion and precession operators, whose Trotter error is ``O(dt^2)``. A waveform is the effective one (the sign of
+sample (an OGSE cosine) is genuinely dense; past ``_MAX_EXACT_RUNS`` runs the step's exponential is interpolated in the
+amplitude of the gradient (:func:`_dense_steps`), with an error below rounding, so the signal is that of the same steps. Only
+in a basis too large for that (:func:`_table_fits`) are the steps split into diffusion and precession, halved until the
+signal and its loss stand still, or refused. A waveform is the effective one (the sign of
 each lobe after a refocusing pulse folded in), or the one as played with the ideal 180s as conjugations of the
 magnetisation (``refocus``): one propagation (:func:`_echo`) serves every pore.
 
@@ -91,9 +93,18 @@ ANGULAR_NODES = 2048
 #: The run-product path costs one matrix exponential per run of constant amplitude (``_runs``), not per
 #: distinct amplitude -- a slew-limited PGSE has a handful of amplitudes from its ramps but just as few runs
 #: (12 at 200 T/m/s, 32 at 50 T/m/s) and is exact at that cost. A waveform whose amplitude changes at (almost) every
-#: sample -- an OGSE cosine, ~1000 runs at n_t=1000 -- is genuinely dense and this ceiling sends it to the Strang
-#: split instead.
+#: sample -- an OGSE cosine, ~1000 runs at n_t=1000 -- is genuinely dense, and past this ceiling the steps' exponentials
+#: come from a table in the amplitude (:func:`_dense_steps`).
 _MAX_EXACT_RUNS = 64
+#: The largest sum of cubed states over the exponentials of such a table (seconds, not minutes), the bound its
+#: interpolation error keeps to (rounding's own size over a step), and the largest table.
+_MAX_TABLE_WORK = 4e8
+_TABLE_ERROR = 1e-15
+_MAX_TABLE_NODES = 120
+#: A split waveform is refined until halving its step moves the loss ``1 - |S|`` by less than this share of it, at most this
+#: many times.
+_SPLIT_LOSS_TOL = 1e-3
+_MAX_SPLIT_HALVINGS = 6
 
 __all__ = ["MatrixPore", "AnnulusPore", "PeriodicPore", "polygon_fourier", "matrix_restricted_signal",
            "matrix_restricted_batch", "ModeConvergence", "cylinder_neumann_roots", "sphere_neumann_roots", "annulus_neumann_roots",
@@ -518,15 +529,19 @@ def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None, reuse_
     advances the coefficients by ``exp(-tau (D Lambda + i gamma g . B))``, one matrix exponential per distinct run
     (a zero run is the diagonal decay). An ideal 180 before step ``k`` (``k`` in ``refocus``) conjugates the
     magnetisation, ``c -> conj(c)`` in a real eigenbasis; since the start is real, the conjugation passes onto the
-    product accumulated so far. Beyond ``max_exact_runs`` runs (``None``: no ceiling) a single axis goes through
-    the Strang split with the eigendecomposition ``eig = (beta, U)`` of ``B[0]``. With ``reuse_steps``, propagate the
+    product accumulated so far. Beyond ``max_exact_runs`` runs (``None``: no ceiling) a single axis takes its steps from
+    a table in the amplitude (:func:`_dense_steps`), or, in a basis too large for one, the refined split with the
+    eigendecomposition ``eig = (beta, U)`` of ``B[0]`` (:func:`_refined_strang`). With ``reuse_steps``, propagate the
     ground mode directly, taking powers of a common propagator when an amplitude recurs with different run lengths.
     """
     g = np.asarray(g, np.float64)
     flips = _refocus_steps(refocus, len(g))
     if max_exact_runs is not None and len(_runs(g, flips)) > max_exact_runs:
         beta, U = eig
-        return _strang(lam, D, beta, U, g[:, 0], float(dt), flips)
+        reach = _reach(np.abs(g).max(), dt, np.abs(beta).max())
+        if _table_fits(len(lam), reach):
+            return _dense_steps(lam, D, B[0], g[:, 0], float(dt), flips, reach)
+        return _refined_strang(lam, D, beta, U, g[:, 0], float(dt), flips)
     M = _propagator(lam, D, B, g, dt, refocus=refocus, reuse_steps=reuse_steps)
     return complex(M[0] if reuse_steps else M[0, 0])
 
@@ -579,8 +594,85 @@ def _propagator(lam, D, B, g, dt, *, refocus=(), reuse_steps=False):
     return M
 
 
+def _reach(peak, dt, extent):
+    """The largest phase (rad) one step winds: the gradient's ``peak`` (T/m) over ``dt`` at the ``extent`` (m) of the pore."""
+    return GAMMA * float(peak) * float(dt) * float(extent)
+
+
+@lru_cache(maxsize=256)
+def _table_nodes(reach):
+    """How many Chebyshev nodes give the step's exponential at every amplitude within the ``reach`` to ``_TABLE_ERROR``
+    in the spectral norm, or ``None`` above ``_MAX_TABLE_NODES``.
+
+    ``P(a) = exp(-dt (D Lambda + i a B))`` is entire in ``a`` and, the diffusion only damping, ``|P(a)| <= exp(dt |Im a| |B|)``.
+    On the ellipse of parameter ``rho`` round the amplitudes that is at most ``exp(reach (rho - 1/rho) / 2)``, and interpolation
+    at ``n`` Chebyshev nodes errs by at most ``4 / (rho - 1)`` times that over ``rho^(n - 1)``, for every ``rho > 1`` (Trefethen,
+    Approximation Theory and Approximation Practice, theorem 8.2). The bound holds whatever the pore's size: no step is too
+    long for it."""
+    rho = np.exp(np.linspace(0.01, 12.0, 1200))
+    for n in range(4, _MAX_TABLE_NODES + 1, 2):
+        log_bound = np.log(4.0) - np.log(rho - 1.0) + 0.5 * reach * (rho - 1.0 / rho) - (n - 1) * np.log(rho)
+        if log_bound.min() <= np.log(_TABLE_ERROR):
+            return n
+    return None
+
+
+def _table_fits(states, reach):
+    nodes = _table_nodes(float(reach))
+    return nodes is not None and nodes // 2 * float(states) ** 3 <= _MAX_TABLE_WORK
+
+
+def _dense_steps(lam, D, B, g, dt, flips, reach):
+    """The echo of a waveform whose amplitude changes at almost every step, step by step with the step's own exponential,
+    read from its Chebyshev series in the amplitude. ``P(-a)`` is the conjugate of ``P(a)`` (``Lambda`` and ``B`` are real), so
+    half the nodes are computed, and the even coefficients are real, the odd ones imaginary."""
+    expm = need("scipy.linalg").expm
+    n, peak = _table_nodes(float(reach)), float(np.abs(g).max())
+    theta = np.pi * (np.arange(n) + 0.5) / n
+    half = theta[:n // 2]
+    P = np.stack([expm(-dt * _generator(D, lam, B[None], (peak * np.cos(t),))) for t in half])
+    order = np.arange(n)
+    weight = (4.0 / n) * np.cos(np.outer(order, half))
+    weight[0] *= 0.5
+    series = np.where((order % 2 == 0)[:, None], np.tensordot(weight, P.real, 1).reshape(n, -1),
+                      np.tensordot(weight, P.imag, 1).reshape(n, -1))
+    even, odd = series[0::2], series[1::2]
+    T = np.cos(np.outer(np.arccos(np.clip(g / peak, -1.0, 1.0)), order))
+    rest = np.exp(-dt * D * lam)
+    N = len(lam)
+    c = np.zeros(N, complex)
+    c[0] = 1.0
+    for k, gk in enumerate(g):
+        if k in flips:
+            c = c.conj()
+        if gk == 0.0:
+            c = rest * c
+        else:
+            c = ((T[k, 0::2] @ even).reshape(N, N) + 1j * (T[k, 1::2] @ odd).reshape(N, N)) @ c
+    if len(g) in flips:
+        c = c.conj()
+    return complex(c[0])
+
+
+def _refined_strang(lam, D, beta, U, g, dt, flips):
+    """The split of :func:`_strang` with its step halved until that moves the loss ``1 - |S|`` by less than
+    ``_SPLIT_LOSS_TOL`` of it. A pore that water crosses within one step loses many times too much in a split step, though its
+    signal looks right: refused by name where the halvings do not settle it."""
+    value = _strang(lam, D, beta, U, g, dt, flips)
+    for halving in range(1, _MAX_SPLIT_HALVINGS + 1):
+        parts = 2 ** halving
+        finer = _strang(lam, D, beta, U, np.repeat(g, parts), dt / parts, {k * parts for k in flips})
+        moved = abs(abs(finer) - abs(value))
+        if moved <= _SPLIT_LOSS_TOL * abs(1.0 - abs(finer)) or moved <= 1e-13:
+            return finer
+        value = finer
+    raise ValueError(f"split_not_converged: {len(lam)} modes are too many for the exact steps of a waveform that changes at "
+                     f"almost every one, and splitting each into {2 ** _MAX_SPLIT_HALVINGS} still moves the loss by "
+                     f"{moved / abs(1.0 - abs(finer)):.2g} of it: give fewer modes (n_modes=) or a waveform of shorter steps")
+
+
 def _strang(lam, D, beta, U, g, dt, flips):
-    """The Strang split of :func:`_echo` along one axis: half a step of decay, the precession in the eigenbasis
+    """One Strang split of :func:`_echo` along one axis: half a step of decay, the precession in the eigenbasis
     ``B = U diag(beta) U^T``, half a step of decay, per step; the 180s of ``flips`` conjugate the coefficients."""
     half = np.exp(-0.5 * dt * D * lam)
     c = np.zeros(len(lam), complex)
@@ -675,8 +767,10 @@ class MatrixPore:
         Exact for a piecewise-constant waveform: one matrix exponential per run of constant amplitude, a
         zero-amplitude run being pure mode decay and therefore diagonal -- so the cost is ``len(_runs(g))``,
         not the number of distinct amplitudes, and a slew-limited waveform (many amplitudes, few runs) stays
-        on this path. A genuinely dense waveform (an OGSE cosine, amplitude changing almost every sample) goes
-        through the Strang split instead, whose ``O(dt^2)`` error the caller bounds by refining ``dt``.
+        on this path. A genuinely dense waveform (an OGSE cosine, amplitude changing almost every sample) takes the
+        same exponentials from a table in the amplitude, exact to rounding whatever the pore's size and the step (some
+        1e-11 of the signal over a thousand steps: a loss below 1e-8 is not resolved on either path); only
+        a basis of several hundred modes is split in time, refined until the loss stands still or refused by name.
 
         ``g_axis`` is the effective waveform (the sign of each lobe after a refocusing pulse folded in), or the
         waveform as played with ``refocus`` the step indices before which an ideal 180 conjugates the
@@ -1531,11 +1625,12 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, targ
     within ``target_error`` (absolute), with headroom for the finite comparison basis. A supplied pair is used as given
     and warns if the measured change exceeds the target. Planes use a fixed cosine truncation.
 
-    Scalar waveforms with more than 64 constant runs use Strang splitting. Each halving repeats the same gradient
-    amplitudes, preserving the original piecewise-constant waveform. The finer result is returned once its absolute
-    change in magnitude at the same basis is within ``target_error``. An unaffordable solve or comparison raises
-    ValueError. Set ``return_info=True`` for ``(signal, info)``. For split waveforms, ``info.split_error`` is that measured
-    change, alongside the usual basis fields (all ``None`` for planes) measured at the returned time step. Exact
+    Scalar waveforms with more than 64 constant runs take their steps from a table in the amplitude and are exact at those
+    steps like the others (:meth:`MatrixPore.signal`). As a check of it they are computed once more at half the step, the
+    amplitudes repeated: the result is returned once its absolute change in magnitude at the same basis is within
+    ``target_error``. An unaffordable solve or comparison raises
+    ValueError. Set ``return_info=True`` for ``(signal, info)``. For such waveforms, ``info.split_error`` is that measured
+    change (rounding, unless the basis is too large for the table), alongside the usual basis fields (all ``None`` for planes) measured at the returned time step. Exact
     propagation returns ``ModeConvergence`` for round pores and ``None`` for planes. Resample a continuous waveform
     separately to assess the effect of its original sampling.
     """
