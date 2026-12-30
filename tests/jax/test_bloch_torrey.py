@@ -65,14 +65,15 @@ def test_the_twin_is_differentiable_in_the_gradient():
     the numpy form: a central difference of step ``h`` is exact to ``h^2 / 6`` times the third derivative (estimated by
     the third difference, and allowed twice), and its rounding is that of the two values over ``2 h``."""
     model, G = _model(), _waveform()
+    parts = model.settled_parts(G, 1e-4, refocus=(100,))                    # a traced waveform is played with the parts stated
     with x64():
-        grad = jax.grad(lambda g: jnp.real(jbt.signal(model, g, 1e-4, refocus=(100,))))(jnp.asarray(G))
+        grad = jax.grad(lambda g: jnp.real(jbt.signal(model, g, 1e-4, refocus=(100,), sub_steps=parts)))(jnp.asarray(G))
         d_twin = float(grad[40])
     h = 1e-3
-    f = [model.signal(G + s * h * (np.arange(len(G)) == 40), 1e-4, refocus=(100,)).real for s in (-2, -1, 1, 2)]
+    f = [model.signal(G + s * h * (np.arange(len(G)) == 40), 1e-4, refocus=(100,), sub_steps=parts).real for s in (-2, -1, 1, 2)]
     d_central = (f[2] - f[1]) / (2 * h)
     third = abs((f[3] - 2 * f[2] + 2 * f[1] - f[0]) / (2 * h ** 3))
-    rounding = 2 * (len(G) + 1) * (4 * len(model.h) + 4) * U64 / (2 * h)
+    rounding = 2 * parts * (len(G) + 1) * (4 * len(model.h) + 4) * U64 / (2 * h)
     assert abs(d_twin - d_central) <= 2.0 * third * h ** 2 / 6.0 + rounding, (d_twin, d_central)
 
 

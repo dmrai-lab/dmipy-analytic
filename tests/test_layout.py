@@ -8,7 +8,7 @@ import dmipy_analytic
 
 ROOT = Path(dmipy_analytic.__file__).parent
 WITHOUT_TWIN = {"__init__.py", "constants.py", "_extras.py", "permeable_shell.py", "confined.py", "_gaussian_phase.py",
-                "restricted/ellipsoid.py", "nested_walls.py", "_nested_radial.py"}
+                "restricted/ellipsoid.py", "nested_walls.py", "_nested_radial.py", "_strang.py"}
 
 
 def _modules(root):

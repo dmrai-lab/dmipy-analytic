@@ -57,6 +57,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ._strang import check_parts, halved, keep_water, parts_needed
 from .constants import GAMMA
 
 __all__ = ["ShellSpec", "PermeableShell", "ShellSignal", "Reference", "reference", "pgse_waveform"]
@@ -198,6 +199,8 @@ class PermeableShell:
         for k in range(self.n_harmonics):
             M = self._operator(k)
             w, V = np.linalg.eigh(M / sv[:, None] / sv[None, :])
+            if k == 0:
+                w, V = keep_water(w, V, sv, (np.arange(n) >= self.n_in) * (spec.kappa == 0.0))
             lam.append(w)
             U.append(V)
         self.lam = np.array(lam)                                              # (L, n)
@@ -241,24 +244,61 @@ class PermeableShell:
         z = np.matmul(E, np.stack([y.real, y.imag], axis=-1))
         return z[..., 0] + 1j * z[..., 1]
 
-    def signal(self, g, dt, *, n_sub, start, refocus=()):
+    def signal(self, g, dt, *, start, n_sub="auto", refocus=()):
         """The pools' signals :class:`ShellSignal` after the waveform ``g`` (T/m per sample of ``dt`` s).
 
-        ``n_sub`` divides each sample into equal steps (the Strang split's step is ``dt / n_sub``); ``start`` is
+        ``n_sub`` divides each sample into equal steps (the Strang split's step is ``dt / n_sub``). ``"auto"`` doubles
+        them until the loss stands still to 1e-3 of itself, and refuses (``step_too_long``) beyond 4096. A number is
+        played as stated, unless the loss is forecast more than 1 per cent off (water that crosses the pore within a
+        step): refused, with the number it takes. ``start`` is
         ``"uniform"`` (the density 1 in both pools), ``"intra"`` or ``"extra"`` (density 1 in that pool only); the
         signals are normalised to the start's total magnetisation, so ``total`` is the echo of the start and
         ``intra`` and ``extra`` are the parts of it in each pool at the end. ``refocus`` is the sample indices before
         which an ideal 180 conjugates the magnetisation."""
+        g, flips = self._waveform(g, refocus)
+        auto = isinstance(n_sub, str)
+        if auto and n_sub != "auto":
+            raise ValueError(f"n_sub is a positive integer or 'auto', not {n_sub!r}")
+        n_sub = 1 if auto else int(n_sub)
+        if n_sub < 1:
+            raise ValueError(f"n_sub is a positive integer, not {n_sub}")
+        self._start_vector(start)
+        if auto and not np.any(g):
+            return self._play(g, dt, flips, start, 1)
+        lam, field = self._field(g, flips)
+        if not auto:
+            check_parts(lam, field, float(dt), n_sub, "n_sub")
+            return self._play(g, dt, flips, start, n_sub)
+
+        def run(parts, played=g):
+            s = self._play(played, dt, flips, start, parts)
+            return s, np.array([s.intra, s.extra, s.total])
+
+        return halved(run, run(1, np.zeros_like(g))[1], parts_needed(lam, field, float(dt)), "n_sub",
+                      4.0 * len(g) * np.finfo(float).eps)[0]
+
+    @staticmethod
+    def _waveform(g, refocus):
+        """The checked amplitudes and the set of refocusing indices."""
         g = np.asarray(g, np.float64)
         if g.ndim != 1:
             raise ValueError(f"g is a vector of amplitudes per sample, not an array of shape {g.shape}")
-        n_sub = int(n_sub)
-        if n_sub < 1:
-            raise ValueError(f"n_sub is a positive integer, not {n_sub}")
         flips = [int(k) for k in refocus]
         if any(k < 0 or k > len(g) for k in flips) or any(b <= a for a, b in zip(flips, flips[1:])):
             raise ValueError(f"refocus holds strictly increasing sample indices in [0, {len(g)}], not {tuple(refocus)}")
-        flips = set(flips)
+        return g, set(flips)
+
+    def _field(self, g, flips):
+        """The rates of the first harmonic's modes and the gradient's projection on them, for :mod:`._strang`."""
+        if self.n_harmonics < 2:
+            return np.zeros(1), np.zeros((1, 1, len(g)))
+        sign = np.cumprod([-1.0 if k in flips else 1.0 for k in range(len(g))])
+        weight = self._sv / np.sqrt(np.sum(self._sv ** 2))
+        place = self._T[0, 1] * (self._U[1].T @ (weight * self.centroid))
+        return self.lam[1], GAMMA * place[:, None, None] * (g * sign)[None, None, :]
+
+    def _play(self, g, dt, flips, start, n_sub):
+        """The pools' signals with ``n_sub`` Strang steps a sample."""
         h = float(dt) / n_sub
         m0 = self._start_vector(start)
         y = np.zeros((self.n_harmonics, self.n), complex)
@@ -384,7 +424,9 @@ def reference(spec, g, dt, *, refocus, start, tol, cells, sub_steps, harmonics, 
         raise ValueError(f"tol is positive, not {tol}")
 
     def run(ni, no, ns, L):
-        s = PermeableShell(spec, n_in=ni, n_out=no, n_harmonics=L).signal(g, dt, n_sub=ns, start=start, refocus=refocus)
+        shell = PermeableShell(spec, n_in=ni, n_out=no, n_harmonics=L)
+        played, flips = shell._waveform(g, refocus)
+        s = shell._play(played, dt, flips, start, ns)                    # the levels judge the step themselves
         return np.array([s.intra, s.extra, s.total])
 
     trunc = np.zeros(3)

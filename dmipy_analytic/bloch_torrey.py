@@ -57,6 +57,7 @@ import math
 
 import numpy as np
 
+from ._strang import MAX_PARTS, check_parts, halved, keep_water, parts_needed
 from .constants import GAMMA
 
 __all__ = ["BlochTorrey1D"]
@@ -267,7 +268,14 @@ class BlochTorrey1D:
             for cell, rho in ((0, rho_w[0]), (n - 1, rho_w[1])):      # the Robin walls: half-cell and rho in series
                 if rho > 0:
                     A[cell, cell] -= s[cell] ** 2 * g_half[cell] * rho / (g_half[cell] + rho)
-            return np.linalg.eigh(0.5 * (A + A.T))                     # A = U diag(lam) U^T, lam <= 0
+            lam, U = np.linalg.eigh(0.5 * (A + A.T))                   # A = U diag(lam) U^T, lam <= 0
+            if not np.any(rho_e) and not np.any(rho_w):
+                closed = np.r_[0, np.cumsum(k == 0)]                   # the closed compartment of each layer
+                side = pool_edge + np.tile([0, 1], n_pools // 2)
+                lam, U = keep_water(lam[::-1], U[:, ::-1], np.r_[np.sqrt(h), np.sqrt(k_on[pool_edge] * tau_b[pool_edge])],
+                                    np.r_[closed[layer], closed[side]])
+                lam, U = lam[::-1], U[:, ::-1]
+            return lam, U
 
         ops = [operator(k) for k in kappa]
         self.lam = np.stack([lam for lam, _ in ops])
@@ -290,7 +298,7 @@ class BlochTorrey1D:
         self.mass0 = np.concatenate([h * self.m0, b0])
         self.free = np.r_[np.ones(n, bool), np.zeros(n_pools, bool)]
 
-    def signal(self, G, dt, *, refocus=(), sub_steps=1, by_layer=False, pool="total"):
+    def signal(self, G, dt, *, refocus=(), sub_steps="auto", by_layer=False, pool="total"):
         """The complex signal after the gradient ``G`` played for ``len(G)`` steps of ``dt``.
 
         Parameters
@@ -302,8 +310,11 @@ class BlochTorrey1D:
         refocus : sequence of int
             The step indices before which an ideal 180 conjugates the magnetisation, strictly increasing in
             ``[0, n_t]`` (``n_t``: after the last step).
-        sub_steps : int
-            The Strang steps each step of ``G`` is divided into (refining the time step by this factor). Every
+        sub_steps : int or "auto"
+            The Strang steps each step of ``G`` is divided into. ``"auto"`` doubles them until the loss the fields cause
+            stands still to 1e-3 of itself, and refuses (``step_too_long``) beyond 4096. A number is played as stated,
+            unless the loss is forecast more than 1 per cent off (water that crosses a layer within a step): refused,
+            with the number it takes. Every
             permeability breakpoint lies on a boundary of these steps, ``t = j dt / sub_steps`` for an integer ``j``
             (to a relative ``1e-9``); one that does not is refused.
         by_layer : bool
@@ -332,10 +343,77 @@ class BlochTorrey1D:
                 or any(b <= a for a, b in zip(flips, flips[1:])):
             raise ValueError(f"refocus holds strictly increasing step indices in [0, {n_t}], not {tuple(refocus)!r}")
         flips = set(flips)
+        m, sub = self._settled(G2, float(dt), flips, sub_steps)
+        if m is None:
+            m = self._play(G2, float(dt), flips, sub)
+        norm = float(np.sum(self.mass0))
+        keep = np.ones(len(m), bool) if pool == "total" else (self.free if pool == "free" else ~self.free)
+        m = np.where(keep[:, None], m, 0.0)
+        if by_layer:
+            lay = np.concatenate([self.layer, self.pool_side])
+            out = np.stack([m[lay == i].sum(0) for i in range(self.n_layers)], axis=-1) / norm
+        else:
+            out = m.sum(0) / norm
+        return out[0] if single else out
+
+    def _fields(self, G2, flips):
+        """Per interval of the permeability: the modes' rates and the fields' projection on them, for :mod:`._strang`."""
+        sign = np.cumprod([-1.0 if k in flips else 1.0 for k in range(G2.shape[1])])
+        weight = self.sqrt_w / np.sqrt(np.sum(self.sqrt_w ** 2))
+        x, omega = (v - np.sum(weight ** 2 * v) for v in (self.x_state, self.omega_state))
+        for lam, U in zip(self.lam, self.U):
+            place, still = U.T @ (weight * x), U.T @ (weight * omega)
+            yield -lam, (self.gamma * place[:, None, None] * G2[None] + still[:, None, None]) * sign
+
+    def settled_parts(self, G, dt, *, refocus=()):
+        """Into how many equal parts ``sub_steps="auto"`` splits a step of the waveform ``G``, shape ``(n_t,)``: the number to state
+        for a traced waveform like it in the JAX twin."""
+        G = np.asarray(G, dtype=np.float64)
+        if G.ndim != 1:
+            raise ValueError(f"G is one waveform (n_t,), not an array of shape {G.shape}")
+        return self._settled(G[None], float(dt), {int(k) for k in refocus}, "auto")[1]
+
+    def _settled(self, G2, dt, flips, sub_steps):
+        """``(magnetisation, parts)`` for ``sub_steps`` as :meth:`signal` takes it: a number held to the forecast (the
+        magnetisation then None, nothing was played), or ``"auto"`` halved until the loss stands still."""
+        if isinstance(sub_steps, str):
+            if sub_steps != "auto":
+                raise ValueError(f"sub_steps is a positive integer or 'auto', not {sub_steps!r}")
+            self.breakpoint_steps(dt)
+            return self._halved(G2, dt, flips)
         sub = int(sub_steps)
         if sub < 1:
             raise ValueError(f"sub_steps is a positive integer, not {sub_steps!r}")
-        tau = float(dt) / sub
+        for lam, field in self._fields(G2, flips):
+            check_parts(lam, field, dt, sub, "sub_steps")
+        return None, sub
+
+    def _halved(self, G2, dt, flips):
+        """The magnetisation with the parts doubled until the loss stands still, and the parts."""
+        fields = list(self._fields(G2, flips))
+        even = np.ptp(self.R2_state) == 0.0
+        if even and np.ptp(self.omega_state) == 0.0 and not np.any(G2):
+            return self._play(G2, dt, flips, 1), 1                                             # nothing to split: every step is exact
+        parts = max(parts_needed(lam, field, dt) for lam, field in fields)
+        norm = float(np.sum(self.mass0))
+
+        def run(m, still=False):
+            state = self._play(G2, dt, flips, m, still=still)
+            return state, state.sum(0) / norm
+
+        quiet = run(1 if even else min(parts, MAX_PARTS), still=True)[1]
+        return halved(run, quiet, parts, "sub_steps", 4.0 * G2.shape[1] * np.finfo(float).eps)
+
+    def _play(self, G2, dt, flips, sub, still=False):
+        """The magnetisation of every state after the waveform, ``sub`` Strang steps a step; ``still``: without any field."""
+        n_t = G2.shape[1]
+        on = 0.0 if still else 1.0
+        tau = dt / sub
+        doublings = sub.bit_length() - 1
+        if sub == 1 << doublings and len(self.U) == 1 and \
+                len(np.unique(G2)) * (doublings + 1) * len(self.x_state) < 8 * sub * G2.size:   # a product of matrices
+                # does its sums about eight times faster than as many products with a vector
+            return self._play_squared(G2, flips, tau, doublings, on)
         change = self.breakpoint_steps(tau)                              # the step at whose start each interval begins
         piece = 0
         half = np.exp(0.5 * tau * self.lam[0])[:, None]
@@ -346,8 +424,8 @@ class BlochTorrey1D:
         for k in range(n_t):
             if k in flips:                                              # the 180 conjugates the magnetisation
                 c = UT @ np.conj(U @ c)
-            V = np.exp(-tau * (self.R2_state[:, None] + 1j * (self.omega_state[:, None]
-                                                              + self.gamma * self.x_state[:, None] * G2[:, k])))
+            V = np.exp(-tau * (self.R2_state[:, None] + 1j * on * (self.omega_state[:, None]
+                                                                   + self.gamma * self.x_state[:, None] * G2[:, k])))
             for j in range(sub):                                        # Strang: half diffusion, potential, half diffusion
                 while piece < len(change) and change[piece] == k * sub + j:
                     piece += 1                                          # the operator changes: carry the state over
@@ -360,16 +438,34 @@ class BlochTorrey1D:
         y = U @ c
         if n_t in flips:
             y = np.conj(y)
-        m = y * self.sqrt_w[:, None]                                       # the magnetisation of each state
-        norm = float(np.sum(self.mass0))
-        keep = np.ones(len(m), bool) if pool == "total" else (self.free if pool == "free" else ~self.free)
-        m = np.where(keep[:, None], m, 0.0)
-        if by_layer:
-            lay = np.concatenate([self.layer, self.pool_side])
-            out = np.stack([m[lay == i].sum(0) for i in range(self.n_layers)], axis=-1) / norm
-        else:
-            out = m.sum(0) / norm
-        return out[0] if single else out
+        return y * self.sqrt_w[:, None]                                    # the magnetisation of each state
+
+    def _play_squared(self, G2, flips, tau, doublings, on):
+        """:meth:`_play` with each amplitude's step built once, its Strang step of ``tau`` squared ``doublings`` times."""
+        half = (self.U[0] * np.exp(0.5 * tau * self.lam[0])) @ self.U[0].T
+        steps = {}
+
+        def step(amplitude):
+            if amplitude not in steps:
+                if len(steps) == 32:                                       # one matrix is 10 MB at 800 cells
+                    del steps[next(iter(steps))]
+                V = np.exp(-tau * (self.R2_state + 1j * on * (self.omega_state + self.gamma * self.x_state * amplitude)))
+                P = (half * V) @ half
+                for _ in range(doublings):
+                    P = P @ P
+                steps[amplitude] = P
+            return steps[amplitude]
+
+        y = (self.mass0 / self.sqrt_w).astype(complex)[:, None] * np.ones((1, G2.shape[0]))
+        for k in range(G2.shape[1]):
+            if k in flips:
+                y = np.conj(y)
+            for amplitude in np.unique(G2[:, k]):
+                rows = G2[:, k] == amplitude
+                y[:, rows] = step(float(amplitude)) @ y[:, rows]
+        if G2.shape[1] in flips:
+            y = np.conj(y)
+        return y * self.sqrt_w[:, None]
 
     def breakpoint_steps(self, tau):
         """The index ``j`` of the step of ``tau`` seconds at whose start each permeability breakpoint falls, ``t_b = j

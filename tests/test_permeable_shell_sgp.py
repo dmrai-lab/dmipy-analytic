@@ -34,6 +34,8 @@ The final fast subset passed: 22 tests, 1 slow test deselected, in 24.42 s.
 Fast grids: (15,9), (30,18), (60,36) radial cells; full grids:
 (30,18), (60,36), (120,72). Both use 12 FV harmonics, checked at 14;
 the split-step counts are 1,2,4 with an independent check at 8.
+The fast subset takes 2,4,8 and 16 since 30 December 2026: the solver refuses its longest pulse in
+one part (the loss 1.4 per cent off).
 Full pulse widths: 250,125,62.5,31.25 microseconds (onsets fixed at Delta).
 SGP: 10 radial modes/order, 12 angular orders, 64/128 quadrature nodes/region.
 Leading delta orders 0.934--1.026; spatial orders 1.979--2.282.
@@ -148,12 +150,12 @@ def extrapolate(values):
     return float(estimate), float(error), float(order)
 
 
-def compare(geometry, kappa, q, Delta, *, base_cells, deltas):
+def compare(geometry, kappa, q, Delta, *, base_cells, deltas, parts=1):
     sgp = spectral(geometry, kappa, D_IN, D_OUT, 10, 12).echo(q, Delta, nodes=64, start="uniform")
     estimates, pulse_errors, orders = [], [], []
     for level in range(3):
         solver = finite_volume(geometry, kappa, base_cells * 2 ** level, 12)
-        values = np.array([pulse_echo(solver, q, Delta, delta, 2 ** level) for delta in deltas])
+        values = np.array([pulse_echo(solver, q, Delta, delta, parts * 2 ** level) for delta in deltas])
         intercept, pulse_error, order = extrapolate(values)
         estimates.append(intercept)
         pulse_errors.append(pulse_error)
@@ -162,10 +164,10 @@ def compare(geometry, kappa, q, Delta, *, base_cells, deltas):
     grid_order = np.log2(grid_changes[0] / grid_changes[1])
     grid_error = grid_changes[-1] / 3
     solver = finite_volume(geometry, kappa, 4 * base_cells, 12)
-    extra_time = np.array([pulse_echo(solver, q, Delta, delta, 8) for delta in deltas])
+    extra_time = np.array([pulse_echo(solver, q, Delta, delta, 8 * parts) for delta in deltas])
     time_error = abs(extrapolate(extra_time)[0] - estimates[-1])
     extra_solver = finite_volume(geometry, kappa, 4 * base_cells, 14)
-    extra_angular = np.array([pulse_echo(extra_solver, q, Delta, delta, 8) for delta in deltas])
+    extra_angular = np.array([pulse_echo(extra_solver, q, Delta, delta, 8 * parts) for delta in deltas])
     angular_error = abs(extrapolate(extra_angular)[0] - extrapolate(extra_time)[0])
     fv_error = grid_error + pulse_errors[-1] + time_error + angular_error
     return dict(geometry=geometry, kappa=kappa, q=q, Delta=Delta, sgp=sgp.value,
@@ -234,7 +236,7 @@ def test_zero_q_and_completeness_counts(geometry, kappa):
 @pytest.mark.parametrize("geometry", GEOMETRIES)
 @pytest.mark.parametrize("kappa", KAPPAS)
 def test_finite_kappa_narrow_pulse_fast(geometry, kappa):
-    row = compare(geometry, kappa, QS[1], .02, base_cells=3, deltas=DELTAS)
+    row = compare(geometry, kappa, QS[1], .02, base_cells=3, deltas=DELTAS, parts=2)
     report(row)
     assert_comparison(row, 2e-4)
 
