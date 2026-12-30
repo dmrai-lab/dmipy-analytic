@@ -78,7 +78,7 @@ def check_parts(lam, field, dt, parts, name):
 
 def halved(run, reference, parts, name, rounding):
     """``run(parts)`` with the parts doubled until every loss ``|reference| - |run|`` stands still to ``LOSS_TOL`` (or its
-    change is ``rounding``); ``step_too_long`` with the parts it would take beyond ``MAX_PARTS``.
+    change is ``rounding``): ``(answer, parts)``; ``step_too_long`` with the parts it would take beyond ``MAX_PARTS``.
 
     ``run(m)`` returns ``(answer, signals)``, ``signals`` the array judged against ``reference``."""
     need = parts
@@ -90,7 +90,7 @@ def halved(run, reference, parts, name, rounding):
         error = np.abs(now - before) / 3.0                       # second order: what is left is a third of the change
         allowed = np.maximum(LOSS_TOL * np.abs(np.abs(reference) - np.abs(now)), rounding * parts)
         if np.all(error <= allowed):
-            return answer
+            return answer, parts
         before, worst = now, float(np.max(error / allowed))
         need = parts * int(np.ceil(np.sqrt(worst)))
     raise ValueError(f"step_too_long: the loss does not stand still to {LOSS_TOL:g} within {MAX_PARTS} parts of a step; it would "

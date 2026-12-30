@@ -164,3 +164,21 @@ def test_the_step_squared_turns_at_a_180_after_the_last_step():
     plain, turned = (layers._play_squared(PULSES[None], f, DT / 64, 6, 1.0) for f in (set(), {end}))
     assert np.max(np.abs(plain.imag)) > 0.1 * np.max(np.abs(plain))
     assert np.allclose(turned, np.conj(plain), rtol=1e-13, atol=0.0)
+
+
+def test_the_jax_twin_takes_the_same_parts():
+    """The twin asks the numpy model for the parts of a concrete waveform and refuses the same stated number; a traced waveform is
+    played with the parts stated, or as it stands."""
+    jax = pytest.importorskip("jax")
+    from dmipy_analytic.jax.bloch_torrey import signal
+
+    plates = BlochTorrey1D([0.0, 0.5e-6], D, n_cells=30)
+    with jax.enable_x64(True):
+        loss = 1.0 - abs(complex(signal(plates, PULSES, DT)))
+        assert loss == pytest.approx(1.0 - abs(plates.signal(PULSES, DT)), rel=1e-4)
+        assert loss == pytest.approx(_plates(0.5e-6, PULSES, DT), rel=2e-3)
+        with pytest.raises(ValueError, match="^step_too_long: with sub_steps=1 "):
+            signal(plates, PULSES, DT, sub_steps=1)
+        traced = [1.0 - abs(complex(jax.jit(lambda g, k=k: signal(plates, g, DT, sub_steps=k))(PULSES))) for k in ("auto", 1, 256)]
+    assert traced[0] == traced[1] > 3.9 * loss
+    assert traced[2] == pytest.approx(loss, rel=1e-3)

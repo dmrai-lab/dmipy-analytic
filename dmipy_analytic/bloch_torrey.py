@@ -343,17 +343,8 @@ class BlochTorrey1D:
                 or any(b <= a for a, b in zip(flips, flips[1:])):
             raise ValueError(f"refocus holds strictly increasing step indices in [0, {n_t}], not {tuple(refocus)!r}")
         flips = set(flips)
-        if isinstance(sub_steps, str):
-            if sub_steps != "auto":
-                raise ValueError(f"sub_steps is a positive integer or 'auto', not {sub_steps!r}")
-            self.breakpoint_steps(dt)
-            m = self._halved(G2, float(dt), flips)
-        else:
-            sub = int(sub_steps)
-            if sub < 1:
-                raise ValueError(f"sub_steps is a positive integer, not {sub_steps!r}")
-            for lam, field in self._fields(G2, flips):
-                check_parts(lam, field, float(dt), sub, "sub_steps")
+        m, sub = self._settled(G2, float(dt), flips, sub_steps)
+        if m is None:
             m = self._play(G2, float(dt), flips, sub)
         norm = float(np.sum(self.mass0))
         keep = np.ones(len(m), bool) if pool == "total" else (self.free if pool == "free" else ~self.free)
@@ -374,12 +365,27 @@ class BlochTorrey1D:
             place, still = U.T @ (weight * x), U.T @ (weight * omega)
             yield -lam, (self.gamma * place[:, None, None] * G2[None] + still[:, None, None]) * sign
 
+    def _settled(self, G2, dt, flips, sub_steps):
+        """``(magnetisation, parts)`` for ``sub_steps`` as :meth:`signal` takes it: a number held to the forecast (the
+        magnetisation then None, nothing was played), or ``"auto"`` halved until the loss stands still."""
+        if isinstance(sub_steps, str):
+            if sub_steps != "auto":
+                raise ValueError(f"sub_steps is a positive integer or 'auto', not {sub_steps!r}")
+            self.breakpoint_steps(dt)
+            return self._halved(G2, dt, flips)
+        sub = int(sub_steps)
+        if sub < 1:
+            raise ValueError(f"sub_steps is a positive integer, not {sub_steps!r}")
+        for lam, field in self._fields(G2, flips):
+            check_parts(lam, field, dt, sub, "sub_steps")
+        return None, sub
+
     def _halved(self, G2, dt, flips):
-        """The magnetisation with the parts doubled until the loss stands still."""
+        """The magnetisation with the parts doubled until the loss stands still, and the parts."""
         fields = list(self._fields(G2, flips))
         even = np.ptp(self.R2_state) == 0.0
         if even and np.ptp(self.omega_state) == 0.0 and not np.any(G2):
-            return self._play(G2, dt, flips, 1)                                             # nothing to split: every step is exact
+            return self._play(G2, dt, flips, 1), 1                                             # nothing to split: every step is exact
         parts = max(parts_needed(lam, field, dt) for lam, field in fields)
         norm = float(np.sum(self.mass0))
 

@@ -275,7 +275,7 @@ class PermeableShell:
             return s, np.array([s.intra, s.extra, s.total])
 
         return halved(run, run(1, np.zeros_like(g))[1], parts_needed(lam, field, float(dt)), "n_sub",
-                      4.0 * len(g) * np.finfo(float).eps)
+                      4.0 * len(g) * np.finfo(float).eps)[0]
 
     @staticmethod
     def _waveform(g, refocus):
