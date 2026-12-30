@@ -4,6 +4,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **The loss of a small pore under a waveform that changes at almost every step is right.** `MatrixPore.signal`, and with it
+  `matrix_restricted_signal`, `matrix_restricted_batch` and `AnnulusPore`, split each step in time once a waveform had more
+  than 64 stretches of constant gradient (ramps, a cosine). Where water crosses the pore within one step the loss `1 - S` came
+  out far too large, without a word: at steps of 25 us and 2 um^2/ms, 8.6 times for a cylinder of 0.2 um, 1.56 times at 0.5 um and 1.04
+  times at 1 um; 10.9 times for a sphere and 6.3 times for plates of 0.2 um. `matrix_restricted_signal`, which halved the step
+  once, was 3 to 5 times off at 0.2 um. The signal itself looked right to 1e-5. Every step is now taken with its own
+  exponential, read from a table in the gradient's amplitude with an error below rounding, at about the same cost; only a basis
+  of several hundred modes is still split, until halving moves the loss by less than a thousandth of it, or refused by name
+  (`split_not_converged`). Values of larger pores move within the old error. The JAX twin splits concrete waveforms until the
+  loss stands still, or refuses; a traced one is split at its own steps, as its documentation now says (`settled_parts`).
 - **`nested_walls`: a closed cylinder or sphere of any number of concentric layers with leaking walls.** Each layer has its
   own diffusivity and T2, each wall its own permeability (zero seals it, `inf` takes it away; the outermost reflects).
   `NestedWalls(geometry, layers, permeabilities).signal(waveform, read_times, initial_weights, tolerance=...)` gives the
