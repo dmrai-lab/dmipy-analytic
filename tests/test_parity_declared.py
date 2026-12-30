@@ -228,7 +228,7 @@ def test_a_non_float_declaration_is_refused_by_key(tmp_path, reference, new):
     declared = _declare(before, ["x"])
     status, diffs = parity.compare(before, after, "g", declared)
     assert status == "DIFFERENT"
-    assert diffs == ["x: a declared change requires a floating-point array"]
+    assert diffs == ["x: a declared change requires a floating-point array or a complex number"]
     assert parity.compare(before, before, "g") == ("identical", [])
     assert parity.compare(before, after, "g")[0] == "DIFFERENT"
 
@@ -239,6 +239,35 @@ def _declared_pair(tmp_path, reference, new, rtol=1e-13):
     _write_record(tmp_path / "after", {"x": np.array([new])})
     declared = _declare(tmp_path / "before", ["x"], rtol=rtol)
     return parity.compare(tmp_path / "before", tmp_path / "after", "g", declared)[0]
+
+
+@pytest.mark.parametrize("move,status", [(5e-12, "identical"), (2e-11, "DIFFERENT"), (2e-11j, "DIFFERENT")])
+def test_a_declared_complex_number_is_held_to_the_modulus_of_its_difference(tmp_path, move, status):
+    before, after, committed = (tmp_path / n for n in ("before", "after", "committed"))
+    _write_record(before, {"x": 0.98 + 0j})
+    _write_record(after, {"x": complex(0.99 * (1 + move))})
+    _write_record(committed, {"x": 0.99 + 0j})
+    assert parity.compare(before, after, "g", _declare(committed, ["x"]))[0] == status
+    assert parity.compare(before, after, "g")[0] == "DIFFERENT"
+
+
+def test_the_declared_signals_are_the_products_of_every_step_of_the_cosine():
+    """The six re-baselined signals: the cosine of ``calls.py`` in its pores. The small bases are held to the plain product of the
+    400 steps' own exponentials."""
+    linalg = pytest.importorskip("scipy.linalg")
+    from dmipy_analytic.restricted import matrix_method as mm
+
+    keys = sorted(k for g, k in _declared_all()[1] if g == "g06_matrix_method")
+    entries = json.loads((REFERENCE / "g06_matrix_method.json").read_text())["entries"]
+    assert len(keys) == 6
+    assert keys == sorted(k for k in entries if k.endswith("/signal/ogse"))
+    g, dt = 0.08 * np.cos(8.0 * np.pi * (np.arange(400) + 0.5) / 400), 1e-4
+    for shape, size, modes in (("plane", 8e-6, 16), ("cylinder", 6e-6, (8, 6)), ("sphere", 10e-6, (8, 6))):
+        pore = mm.MatrixPore(shape, size, 2e-9, n_modes=modes)
+        c = np.eye(len(pore.lam), dtype=complex)[0]
+        for amplitude in g:
+            c = linalg.expm(-dt * mm._generator(2e-9, pore.lam, pore.B[None], (amplitude,))) @ c
+        assert abs(complex(entries[f"{shape}/{size!r}/{modes!r}/signal/ogse"]["value"]) - c[0]) < 1e-11
 
 
 def test_the_tolerance_is_decided_exactly_among_subnormals(tmp_path):
@@ -363,7 +392,7 @@ def test_the_declared_pathway_entries_are_the_two_arrays_of_the_one_schedule_the
     """The recorded per-readout counts and sums of ``eta`` of the schedule whose pathways the repair of the branch out of a
     stored state at order zero changes: declared with a reason, and the committed reference holds the repaired values."""
     rtol, reasons, committed = _declared_all()
-    others = {gk: r for gk, r in reasons.items() if gk[0] != GROUP and not gk[1].endswith("/eps_P")}
+    others = {gk: r for gk, r in reasons.items() if gk[0] == "g04_epg" and not gk[1].endswith("/eps_P")}
     assert set(others) == {("g04_epg", "hand/count_by_readout"), ("g04_epg", "hand/eta_sum_by_readout")}
     assert all(len(r.splitlines()) == 1 and "branches into F+ alone" in r for r in others.values())
     spec = importlib.util.spec_from_file_location("parity_calls", PARITY_DIR / "calls.py")
