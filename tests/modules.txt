@@ -13,6 +13,7 @@ fields.py
 gaussian.py
 harmonics.py
 jax/__init__.py
+jax/_gaussian_phase.py
 jax/bloch_torrey.py
 jax/dde.py
 jax/epg.py

@@ -109,14 +109,14 @@ def test_gaussian_phase_broadcasts_like_its_scalar_calls():
                                            for g, dl, DL in zip(G, delta, Delta)]))
 
 
-def test_the_waveform_form_of_a_rectangular_pgse_converges_to_the_closed_form():
-    d, delta, Delta, G = 6e-6, 0.01, 0.03, 0.08
-    exact = sphere.gaussian_phase(G, delta, Delta, d, D, n_roots=40)
-    errors = []
-    for steps in (100, 200, 400):
-        g, dt = _pgse(G, delta, Delta, steps)
-        errors.append(abs(sphere.gaussian_phase_waveform(g, dt, d, D, n_roots=40) - exact))
-    assert errors[1] < 0.6 * errors[0] and errors[2] < 0.6 * errors[1] and errors[2] < 2e-4
+@pytest.mark.parametrize("radius_um", [0.1, 0.3, 1.0, 5.0])
+@pytest.mark.parametrize("steps", [10, 200])
+def test_the_waveform_form_of_a_rectangular_pgse_is_the_closed_form_on_any_steps(radius_um, steps):
+    """The loss itself, for the signal of a small pore looks like one: there the water relaxes many times within one step."""
+    d, delta, Delta, G = 2e-6 * radius_um, 0.01, 0.03, 80.0 if radius_um < 1 else 0.08
+    g, dt = _pgse(G, delta, Delta, steps)
+    loss = -np.log(sphere.gaussian_phase(G, delta, Delta, d, D, n_roots=30))
+    assert -np.log(sphere.gaussian_phase_waveform(g, dt, d, D, n_roots=30)) == pytest.approx(loss, rel=1e-10, abs=0)
 
 
 def test_the_phases_of_the_components_of_a_gradient_add():

@@ -92,7 +92,7 @@ def _checked(G, dt, D, columns):
 
 
 def signal(G, dt, D, omega, gamma=GAMMA):
-    r"""The signal of water in a harmonic potential under the sampled gradient waveform ``G``.
+    r"""The signal of water in a harmonic potential under the gradient waveform ``G``, held constant over its steps.
 
     ``S = exp(-(gamma^2 / 2) sum_a int int G_a(t) G_a(t') (D / Omega_a) exp(-Omega_a |t - t'|) dt dt')`` over the
     three axes ``a`` of the confinement tensor (Yolcu et al. 2021, doi:10.1007/978-3-030-56215-1_10, Eqs. 3 to 5).
@@ -100,9 +100,9 @@ def signal(G, dt, D, omega, gamma=GAMMA):
     Parameters
     ----------
     G : array_like, shape (n_t, 3)
-        The gradient at the samples, T/m, in the frame of the confinement tensor.
+        The gradient over each step, T/m, in the frame of the confinement tensor.
     dt : float
-        The sampling interval, s.
+        The length of a step, s.
     D : float
         The diffusivity, m^2/s.
     omega : array_like, shape (3,)
@@ -119,10 +119,9 @@ def signal(G, dt, D, omega, gamma=GAMMA):
     smoothly into it (the sums are rearranged around ``expm1``, see :func:`dmipy_analytic._gaussian_phase.memory_moments`).
     A waveform with a net moment along an axis of rate exactly zero is refused with
     :class:`UnbalancedWaveformError`: its exponent ``(D / Omega) (int G)^2`` diverges as ``Omega -> 0`` (the position
-    memory of free water has no finite variance), and this model has no other limit for it. The integral is the
-    sample sum of the causal recursion of :func:`dmipy_analytic.restricted.cylinder.gaussian_phase_waveform` (the
-    kernel taken at the samples, the diagonal counted once): for a waveform of pulses that start and end on sample
-    edges its error falls as ``dt^2``.
+    memory of free water has no finite variance), and this model has no other limit for it. The integral is exact for the
+    held waveform: pulses that start and end on the steps give the closed forms (:func:`pgse_signal`, :func:`dde_signal`) to
+    rounding.
     """
     G = _checked(G, dt, D, 3)
     omega = _rates(omega)

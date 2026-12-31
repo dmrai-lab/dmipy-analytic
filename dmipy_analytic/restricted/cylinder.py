@@ -172,16 +172,16 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
 
 
 def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAMMA):
-    r"""The signal across a cylinder of a sampled gradient waveform in the Gaussian-phase approximation,
+    r"""The signal across a cylinder of a gradient waveform held over its steps, in the Gaussian-phase approximation,
     ``exp(-(gamma^2/2) sum_k B_k int int G(t) G(t') exp(-a_k D |t - t'|) dt dt')`` with ``B_k = 2 (R/mu_k)^2 /
     (mu_k^2 - 1)``, ``a_k = (mu_k/R)^2`` and ``mu_k`` the roots of ``J_1'``.
 
     Parameters
     ----------
     G : array_like, shape (n_t,)
-        The gradient along one direction perpendicular to the axis at the samples, T/m.
+        The gradient along one direction perpendicular to the axis, constant over each step, T/m.
     dt : float
-        The sampling interval, s.
+        The length of a step, s.
     diameter : float
         The diameter ``2 R`` of the cylinder, m.
     diffusivity : float
@@ -191,10 +191,10 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     gamma : float
         The gyromagnetic ratio, rad/(s T).
 
-    Assumes impermeable walls, a Gaussian phase distribution and a gradient of fixed direction. The double integral
-    over a sampled waveform is evaluated by the causal recursion ``H_i = H_{i-1} e^{-a_k D dt} + G_i dt`` with the
-    diagonal counted once, ``I_k = 2 sum_i G_i dt H_i - dt^2 sum_i G_i^2``. It covers any oscillating or trapezoidal
-    waveform; :func:`gaussian_phase` is its rectangular-pulse closed form. Source: Stepisnik J (1981), Physica B+C
+    Assumes impermeable walls, a Gaussian phase distribution and a gradient of fixed direction. The double integral is
+    exact for the held waveform, however many times a mode decays within a step
+    (:func:`dmipy_analytic._gaussian_phase.mode_integral`): a rectangular pair on the steps gives :func:`gaussian_phase` to
+    rounding. A ramp or a cosine is the staircase of its values; take them at the middle of the steps. Source: Stepisnik J (1981), Physica B+C
     104:350-364 (the Gaussian-phase signal of an arbitrary waveform); Xu J et al. (2009), J. Magn. Reson. 200:189-197,
     Eq. 3.
     """
