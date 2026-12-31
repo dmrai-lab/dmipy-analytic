@@ -22,12 +22,13 @@ signal and its loss stand still, or refused. A waveform is the effective one (th
 each lobe after a refocusing pulse folded in), or the one as played with the ideal 180s as conjugations of the
 magnetisation (``refocus``): one propagation (:func:`_echo`) serves every pore.
 
-**Turning waveforms.** :func:`matrix_restricted_signal` also accepts one effective gradient vector per step in a
-sphere or a cylinder. The sphere uses all magnetic orders of the shared double diffusion encoding (DDE) basis,
-with the position matrix along the polar axis rotated to the other two Cartesian axes. The cylinder uses the cosine
-and sine modes across the pore, with a separate free-diffusion factor along its axis. Every vector step uses the matrix exponential for its constant gradient, including waveforms with more than 64
-runs. Dense propagation reuses equal gradient propagators, with powers for differing run lengths. Larger bases
-use sparse exponential actions on the mode coefficients. A pause uses diagonal mode decay.
+**Many signals at once.** In units of the pore's radius a step depends on two numbers, ``D tau / a^2`` and ``gamma g a tau``, and the signals of
+one pore differ in the second alone. :func:`matrix_restricted_batch` and :meth:`MatrixPore.signal` with many waveforms read every one's exact
+step from one table (:mod:`dmipy_analytic.restricted._shared_steps`): fifty strengths make about as many exponentials as one.
+
+**Turning waveforms.** :func:`matrix_restricted_signal` and :func:`matrix_restricted_batch` also accept one effective gradient vector per step
+in a sphere or a cylinder. The state is turned into the frame of the step's gradient, where its orders do not mix or mix in two families,
+and takes the same exact step there, whatever the number of steps. A cylinder has a separate free-diffusion factor along its axis.
 
 For example, take a radius of 8 µm, ``D = 3 µm²/ms``, and sample
 ``0.2 * (cos(2πu) sin(πu), sin(2πu) sin(πu), 0.8 cos(3πu))`` T/m at the midpoints of 30 equal steps over
@@ -41,21 +42,16 @@ Cylinder  (12, 6) to (14, 8), 3.92e-7         8.48e-4
 ========  ==================================  ============================
 
 Splitting each original constant step into two identical half-steps gives the same signal at the displayed
-precision. The fixed pairs (6, 5) and (12, 6) retain 245 sphere or 150 cylinder modes for these timings. On an AMD Ryzen 7 PRO
-8700GE, the full call with cached radial quadrature takes about 1.3 s (sphere) or 0.32 s (cylinder) of CPU time with
-one BLAS thread. A 30-step waveform with two constant lobes and a pause takes about 0.10 s or 0.025 s,
-respectively, at the same truncation.
+precision. The fixed pairs (6, 5) and (12, 6) retain 245 sphere or 150 cylinder modes.
 
 :class:`PeriodicPore` is the closed curve walked along its arc length: the Fourier modes of the circle of its
 perimeter, and a position matrix per axis of the curve's plane built from the Fourier coefficients of its coordinates
 (the circle, or the closed polygon through given points). It is the cross-section of the surface of a straight tube
 (:mod:`dmipy_analytic.restricted.surface`).
 
-The eigenvalue roots and the dimensionless position matrix are quadratured once per ``(shape, n_modes)`` on the UNIT
-geometry (radius or thickness 1) and cached; a pore of size ``a`` reads ``lambda = lambda_unit / a**2`` and
-``B = a * B_unit`` (a scalar times a cached matrix, not a requadrature), so a sweep over pore size pays one
-eigendecomposition. The eigenfunction norms and ``B`` use direct quadrature at ordinary truncations and closed-form
-integrals at high orders. The numerical approximations are the mode truncation and the quadrature resolution.
+The eigenvalue roots and the dimensionless position matrix, both in closed form, are formed once per ``(shape, n_modes)`` on the
+UNIT geometry (radius or thickness 1) and cached; a pore of size ``a`` reads ``lambda = lambda_unit / a**2`` and ``B = a * B_unit``, so a sweep
+over pore size pays one eigendecomposition. The one approximation is the mode truncation (the annulus's overlaps are a quadrature).
 
 The public short-time oracle of restricted diffusion is :func:`short_time_diffusivity` -- Mitra, Sen, Schwartz &
 Le Doussal's universal leading term ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V) sqrt(D0 t)``, with ``d`` the pore's
@@ -73,7 +69,6 @@ The forms need scipy (the ``special`` extra), imported inside them.
 """
 from __future__ import annotations
 
-from collections import Counter
 from functools import cached_property, lru_cache
 import warnings
 from math import ceil, gcd
@@ -84,11 +79,8 @@ import numpy as np
 
 from .._extras import need
 from ..epg import rf_operator
+from . import _shared_steps
 from ..constants import GAMMA
-
-#: Quadrature nodes across the unit pore's radius/thickness and around its angle.
-RADIAL_NODES = 4000
-ANGULAR_NODES = 2048
 
 #: The run-product path costs one matrix exponential per run of constant amplitude (``_runs``), not per
 #: distinct amplitude -- a slew-limited PGSE has a handful of amplitudes from its ramps but just as few runs
@@ -304,59 +296,17 @@ def short_time_diffusivity(surface_to_volume, D0, t, dims):
     return 1.0 - (4.0 / (3.0 * dims * np.sqrt(np.pi))) * sv * np.sqrt(D0a * ta)
 
 
-def _plane_modes_unit(n_max, nr):
+def _plane_modes_unit(n_max):
     """The unit slab ``x in [0, 1]`` with reflecting walls, gradient along its normal: ``cos(n pi x)`` with
     eigenvalue ``(n pi)^2``, and ``B`` the position operator centred on the slab's midplane -- the same
     convention the cylinder/sphere get for free from their radial coordinate running outward from the pore's
     centre, so ``B[0, 0] == 0`` and a non-refocused waveform carries no spurious global phase."""
-    if n_max > nr // 20:
-        # Integrate the cosine product exactly when high modes are poorly resolved on the grid.
-        n = np.arange(n_max + 1)
-        i, j = np.nonzero((n[:, None] + n) % 2)
-        scale = np.sqrt(np.where(n == 0, 1.0, 2.0))
-        B = np.zeros((len(n), len(n)))
-        B[i, j] = -scale[i] * scale[j] * ((np.pi * (i - j)) ** -2 + (np.pi * (i + j)) ** -2)
-        return (np.pi * n) ** 2, B
-    x = np.linspace(0.0, 1.0, nr)
-    xc = x - 0.5
-    U = [np.cos(n * np.pi * x) for n in range(n_max + 1)]
-    lam = np.asarray([(n * np.pi) ** 2 for n in range(n_max + 1)])
-    norm = [np.trapezoid(u * u, x) for u in U]
-    N = len(U)
-    B = np.zeros((N, N))
-    for i in range(N):
-        for j in range(N):
-            B[i, j] = np.trapezoid(U[i] * xc * U[j], x) / np.sqrt(norm[i] * norm[j])
-    return lam, B
-
-
-def _cyl_modes_unit(m_max, n_max, nr, nt):
-    """The unit disk ``r in [0, 1]``, gradient across it: states ``(m, n)`` with radial ``J_m(alpha r)`` and
-    angular ``cos(m theta)``, orthonormal on ``r dr dtheta``, and ``B`` the operator ``x = r cos theta``."""
-    if m_max >= 42 or n_max > nr // 32:
-        return _wall_scaled_modes(m_max, n_max, dims=2)
-    special = need("scipy.special")
-    r = np.linspace(0.0, 1.0, nr)
-    states, lam, rnorm, rfun = [], [], [], []
-    for m in range(m_max + 1):
-        for n, al in enumerate(cylinder_neumann_roots(m, n_max)):
-            R = special.jv(m, al * r)
-            states.append((m, n)); lam.append(al ** 2)
-            rnorm.append(np.trapezoid(R * R * r, r)); rfun.append(R)
-    t = np.linspace(0.0, 2 * np.pi, nt)
-    ang_norm = [2 * np.pi if m == 0 else np.pi for m in range(m_max + 2)]
-    N = len(states)
-    B = np.zeros((N, N))
-    for i in range(N):
-        mi, _ = states[i]
-        for j in range(N):
-            mj, _ = states[j]
-            if abs(mi - mj) != 1:                       # cos t couples only neighbouring angular orders
-                continue
-            rad = np.trapezoid(rfun[i] * rfun[j] * r * r, r)
-            ang = np.trapezoid(np.cos(mi * t) * np.cos(t) * np.cos(mj * t), t)
-            B[i, j] = rad * ang / np.sqrt(rnorm[i] * ang_norm[mi] * rnorm[j] * ang_norm[mj])
-    return np.asarray(lam), B
+    n = np.arange(n_max + 1)
+    i, j = np.nonzero((n[:, None] + n) % 2)                  # the product of two cosines and x - 1/2: odd sums only
+    scale = np.sqrt(np.where(n == 0, 1.0, 2.0))
+    B = np.zeros((len(n), len(n)))
+    B[i, j] = -scale[i] * scale[j] * ((np.pi * (i - j)) ** -2 + (np.pi * (i + j)) ** -2)
+    return (np.pi * n) ** 2, B
 
 
 #: Gauss-Legendre nodes across the annulus's wall-to-wall interval: its radial integrands are smooth and oscillate at
@@ -399,40 +349,10 @@ def _annulus_modes_unit(ratio, m_max, n_max, nodes):
     return lam, B, beta, U
 
 
-def _sph_modes_unit(l_max, n_max, nr, nt):
-    """The unit ball ``r in [0, 1]``: states ``(l, n)`` with radial ``j_l(beta r)`` and angular ``P_l(cos th)``,
-    orthonormal on ``r^2 dr sin th dth dphi``, and ``B`` the operator ``z = r cos th``."""
-    if l_max >= 42 or n_max > nr // 32:
-        return _wall_scaled_modes(l_max, n_max, dims=3)
-    special = need("scipy.special")
-    r = np.linspace(0.0, 1.0, nr)
-    states, lam, rnorm, rfun = [], [], [], []
-    for l in range(l_max + 1):
-        for n, be in enumerate(sphere_neumann_roots(l, n_max)):
-            R = special.spherical_jn(l, be * r)
-            states.append((l, n)); lam.append(be ** 2)
-            rnorm.append(np.trapezoid(R * R * r * r, r)); rfun.append(R)
-    th = np.linspace(0.0, np.pi, nt)
-    ct, st = np.cos(th), np.sin(th)
-    P = {l: special.eval_legendre(l, ct) for l in range(l_max + 2)}
-    ang_norm = {l: 2 * np.pi * np.trapezoid(P[l] * P[l] * st, th) for l in range(l_max + 2)}
-    N = len(states)
-    B = np.zeros((N, N))
-    for i in range(N):
-        li, _ = states[i]
-        for j in range(N):
-            lj, _ = states[j]
-            if abs(li - lj) != 1:
-                continue
-            rad = np.trapezoid(rfun[i] * rfun[j] * r * r * r, r)
-            ang = 2 * np.pi * np.trapezoid(P[li] * ct * P[lj] * st, th)
-            B[i, j] = rad * ang / np.sqrt(rnorm[i] * ang_norm[li] * rnorm[j] * ang_norm[lj])
-    return np.asarray(lam), B
-
-
-@lru_cache(maxsize=16)
-def _wall_scaled_modes(order_max, n_radial, dims):
-    """Evaluate the radial overlaps with the Bessel functions scaled to unit wall magnitude."""
+def _round_modes_unit(order_max, n_radial, dims):
+    """The unit disk (``dims`` 2) or ball (3), gradient along one axis: states ``(order, n)``, ``J_m(alpha r) cos(m theta)`` or
+    ``j_l(beta r) P_l(cos theta)``, orthonormal, and ``B`` the position along the axis. Its overlaps are in closed form, with the Bessel
+    functions scaled to unit magnitude at the wall."""
     roots = sphere_neumann_roots if dims == 3 else cylinder_neumann_roots
     lam = np.stack([roots(order, n_radial) ** 2 for order in range(order_max + 1)])
     order = np.arange(order_max + 1)[:, None]
@@ -457,23 +377,20 @@ def _wall_scaled_modes(order_max, n_radial, dims):
 
 
 @lru_cache(maxsize=16)
-def _unit_modes(shape, n_modes, radial_nodes, angular_nodes):
+def _unit_modes(shape, n_modes):
     """``(lambda_unit, B_unit, beta_unit, U_unit)`` on the UNIT geometry (radius/thickness 1), cached per
-    ``(shape, n_modes, radial_nodes, angular_nodes)`` -- computed once however many pore SIZES are evaluated,
+    ``(shape, n_modes)`` -- computed once however many pore SIZES are evaluated,
     since a pore of size ``a`` scales as ``lambda = lambda_unit / a**2``, ``B = a * B_unit`` (eigenvectors of
     ``B`` are unchanged by the positive scalar ``a``, so ``beta = a * beta_unit``, ``U = U_unit``)."""
     if shape == "plane":
         if not isinstance(n_modes, (int, np.integer)):
             raise ValueError(f"a plane has one mode index: n_modes is the count of cosine modes (an int), not {n_modes!r}")
-        lam, B = _plane_modes_unit(int(n_modes), radial_nodes)
+        lam, B = _plane_modes_unit(int(n_modes))
     elif shape in ("cylinder", "sphere"):
         if isinstance(n_modes, (int, np.integer)) or len(n_modes) != 2:
             raise ValueError(f"a {shape} has an angular and a radial mode index: n_modes is the pair (angular, radial), not {n_modes!r}")
         m_max, n_max = (int(x) for x in n_modes)
-        if shape == "cylinder":
-            lam, B = _cyl_modes_unit(m_max, n_max, radial_nodes, angular_nodes)
-        else:
-            lam, B = _sph_modes_unit(m_max, n_max, radial_nodes, angular_nodes)
+        lam, B = _round_modes_unit(m_max, n_max, dims=2 if shape == "cylinder" else 3)
     else:
         raise ValueError(f"a closed form is known for a plane, a cylinder and a sphere, not {shape!r}")
     if not np.all(np.isfinite(B)) or not np.all(np.isfinite(lam)):
@@ -520,7 +437,7 @@ def _generator(D, lam, B, amp):
     return H
 
 
-def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None, reuse_steps=False):
+def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None):
     """The echo of a pore's mode coefficients under a piecewise-constant gradient: the ground (uniform) mode's
     coefficient after the ordered propagation from it.
 
@@ -531,8 +448,7 @@ def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None, reuse_
     magnetisation, ``c -> conj(c)`` in a real eigenbasis; since the start is real, the conjugation passes onto the
     product accumulated so far. Beyond ``max_exact_runs`` runs (``None``: no ceiling) a single axis takes its steps from
     a table in the amplitude (:func:`_dense_steps`), or, in a basis too large for one, the refined split with the
-    eigendecomposition ``eig = (beta, U)`` of ``B[0]`` (:func:`_refined_strang`). With ``reuse_steps``, propagate the
-    ground mode directly, taking powers of a common propagator when an amplitude recurs with different run lengths.
+    eigendecomposition ``eig = (beta, U)`` of ``B[0]`` (:func:`_refined_strang`).
     """
     g = np.asarray(g, np.float64)
     flips = _refocus_steps(refocus, len(g))
@@ -542,53 +458,31 @@ def _echo(lam, D, B, g, dt, *, refocus=(), max_exact_runs=None, eig=None, reuse_
         if _table_fits(len(lam), reach):
             return _dense_steps(lam, D, B[0], g[:, 0], float(dt), flips, reach)
         return _refined_strang(lam, D, beta, U, g[:, 0], float(dt), flips)
-    M = _propagator(lam, D, B, g, dt, refocus=refocus, reuse_steps=reuse_steps)
-    return complex(M[0] if reuse_steps else M[0, 0])
+    return complex(_propagator(lam, D, B, g, dt, refocus=refocus)[0, 0])
 
 
-def _propagator(lam, D, B, g, dt, *, refocus=(), reuse_steps=False):
+def _propagator(lam, D, B, g, dt, *, refocus=()):
     """The ordered product of the run propagators of :func:`_echo`: the matrix (N, N) taking the mode coefficients
-    before the waveform to those after it (with ``reuse_steps``, the ground mode's column, shape (N,))."""
+    before the waveform to those after it."""
     g = np.asarray(g, np.float64)
     flips = _refocus_steps(refocus, len(g))
     runs = _runs(g, flips)
     expm = need("scipy.linalg").expm
-    if reuse_steps:
-        M = np.zeros(len(lam), dtype=complex)
-        M[0] = 1.0
-        pending = Counter(amp for amp, _ in runs)
-        steps: dict[tuple[float, ...], int] = {}
-        for amp, ns in runs:
-            steps[amp] = gcd(steps[amp], ns) if amp in steps else ns
-    else:
-        M = np.eye(len(lam), dtype=complex)
+    M = np.eye(len(lam), dtype=complex)
     cache = {}
     k = 0
     for amp, ns in runs:
         if k in flips:
             M = M.conj()
         k += ns
-        if not reuse_steps and not any(amp):
-            tau = ns * float(dt)
+        tau = ns * float(dt)
+        if not any(amp):
             M = np.exp(-tau * D * lam)[:, None] * M
             continue
-        block = steps[amp] if reuse_steps else ns
-        tau = block * float(dt)
-        key = (amp if reuse_steps else tuple(round(a, 18) for a in amp), block)
+        key = (tuple(round(a, 18) for a in amp), ns)
         if key not in cache:
-            cache[key] = expm(-tau * _generator(D, lam, B, amp)) if any(amp) else np.exp(-tau * D * lam)
-        P = cache[key]
-        repeats = ns // block
-        if P.ndim == 1:
-            M = P ** repeats * M
-        elif repeats == 1:
-            M = P @ M
-        else:
-            M = np.linalg.matrix_power(P, repeats) @ M
-        if reuse_steps:
-            pending[amp] -= 1
-            if pending[amp] == 0:
-                del cache[key]
+            cache[key] = expm(-tau * _generator(D, lam, B, amp))
+        M = cache[key] @ M
     if k in flips:
         M = M.conj()
     return M
@@ -703,13 +597,12 @@ _ANGULAR_SLOPE, _ANGULAR_OFFSET, _RADIAL_SLOPE = 1.4, 0.6, 1.3
 
 #: Memory bound for dense projected propagation (dense operators grow with the square of the state count).
 _MAX_DEFAULT_STATES = 3000
-# Work ceilings apply to each solve, including the comparison solve. Sparse
-# work counts complex multiply-adds, dense work counts cubed states per exponential.
+# A work ceiling applies to each solve, including the comparison solve; it counts cubed states per exponential.
 _MAX_MODE_WORK = 8e9
-_MAX_SPARSE_WORK = 24e9
-_MAX_SPARSE_STATES = 16000
-_MAX_SPARSE_RADIAL_STATES = 240000
 _WARN_SECONDS = 10
+#: Many signals of one pore are propagated this many at a time, and refused above this many real multiply-adds (a minute).
+_MAX_COLUMNS = 256
+_MAX_COLUMN_WORK = 5e11
 #: A calculation that takes under :data:`_WARN_SECONDS` even at this many seconds per cubed state of a dense complex
 #: matrix exponential (ten times slower than one thread of a current laptop) cannot warrant a warning, so the
 #: machine is not timed for it.
@@ -741,7 +634,7 @@ class MatrixPore:
 
     @cached_property
     def _basis(self):
-        lam, B, beta, U = _unit_modes(self.shape, self._key, RADIAL_NODES, ANGULAR_NODES)
+        lam, B, beta, U = _unit_modes(self.shape, self._key)
         a = self.size if self.shape == "plane" else 0.5 * self.size
         return lam / a ** 2, a * B, a * beta, U
 
@@ -777,8 +670,14 @@ class MatrixPore:
         magnetisation; the two give complex-conjugate echoes after an odd number of 180s, the same magnitude.
         For cylinders and spheres, ``return_info=True`` gives the measured truncation alongside the echo.
         Fixed bases are propagated directly when mode information is omitted.
+
+        **Many waveforms at once:** ``g_axis`` of shape ``(n_waveforms, n_steps)`` gives ``(n_waveforms,)`` echoes that share the matrix
+        exponentials (:func:`matrix_restricted_batch`, which also takes a size for each); a curve over strengths is
+        ``strengths[:, None] * g``.
         """
         g = np.asarray(g_axis, np.float64)
+        if g.ndim == 2:
+            return self._many(g, dt, refocus, target_error, return_info)
         adaptive = getattr(self, "_adaptive", False)
         if adaptive or (return_info and self.shape in VECTOR_DEFAULT_MODES):
             flips = sorted(_refocus_steps(refocus, len(g)))
@@ -792,6 +691,20 @@ class MatrixPore:
                       max_exact_runs=_MAX_EXACT_RUNS, eig=(self._beta, self._U))
         return (value, None) if return_info else value
 
+
+    def _many(self, g, dt, refocus, target_error, return_info):
+        sign = np.ones(g.shape[1])
+        for k in _refocus_steps(refocus, g.shape[1]):
+            sign[k:] *= -1.0                           # a 180 is the sign of all that follows; these echoes are real
+        modes = None if getattr(self, "_adaptive", False) else self._key
+        if modes is not None and (not return_info or self.shape not in DEFAULT_MODES):
+            a = self.size if self.shape == "plane" else 0.5 * self.size                    # the unit pore's matrices
+            echoes = _shared_steps.echoes(self.shape, modes, self.lam * a ** 2, self.B / a, self.D / a ** 2, GAMMA * a,
+                                          (g * sign).T[..., None], float(dt), _nodes) + 0j
+            return (echoes, None) if return_info else echoes
+        signals, infos = matrix_restricted_batch(self.shape, g * sign, dt, self.D, self.size, n_modes=modes, target_error=target_error,
+                                                 return_info=True)
+        return (signals + 0j, infos) if return_info else signals + 0j
 
     def steady_state(self, waveform, dt, TR, flip_deg, T1, T2, phase_deg=0.0, *, target_error=1e-6,
                      n_winding=24, winding_tol=1e-6):
@@ -878,7 +791,7 @@ class AnnulusPore(MatrixPore):
             raise ValueError(f"an annulus has 0 < inner diameter < outer diameter, not inner={inner_diameter_m!r}, "
                              f"outer={outer_diameter_m!r}")
         m_max, n_max = (int(x) for x in (ANNULUS_DEFAULT_MODES if n_modes is None else n_modes))
-        self.shape, self.D, self.size, self.inner = "annulus", float(D), outer, inner
+        self.shape, self.D, self.size, self.inner, self._key = "annulus", float(D), outer, inner, (m_max, n_max)
         lam_unit, B_unit, beta_unit, U_unit = _annulus_modes_unit(inner / outer, m_max, n_max, ANNULUS_NODES)
         a = 0.5 * outer
         self.lam = lam_unit / a ** 2
@@ -1004,79 +917,6 @@ class PeriodicPore:
         return _echo(self.lam, self.D, self.B, g, dt, refocus=refocus)
 
 
-def _cylinder_basis(pore, n_modes):
-    """The cylinder's completed basis: ``(lam, B, rot)`` with ``B`` the position matrix along the first gradient axis
-    and ``rot(psi)`` the rotation of the mode space (``J_m cos(m theta)`` and ``J_m sin(m theta)`` turned by
-    ``m psi``)."""
-    m_max, n_max = n_modes
-    m = np.repeat(np.arange(m_max + 1), n_max)                  # the angular order of each cosine state
-    sin = np.flatnonzero(m >= 1)                                # the sine partners: every state but those of m = 0
-    n_c, n_s = len(m), len(sin)
-    lam = np.concatenate([pore.lam, pore.lam[sin]])
-    B = np.zeros((n_c + n_s, n_c + n_s))
-    B[:n_c, :n_c] = pore.B                                      # x = r cos(theta) among the cosines
-    B[n_c:, n_c:] = pore.B[np.ix_(sin, sin)]                    # and among the sines: the same, but for m = 0
-
-    def rot(psi):
-        c, s = np.cos(m * psi), np.sin(m * psi)
-        R = np.zeros_like(B)
-        R[np.arange(n_c), np.arange(n_c)] = c
-        R[n_c + np.arange(n_s), n_c + np.arange(n_s)] = c[sin]
-        R[n_c + np.arange(n_s), sin] = s[sin]                   # cos -> sin
-        R[sin, n_c + np.arange(n_s)] = -s[sin]
-        return R
-
-    return lam, B, rot
-
-
-def _sphere_basis(pore, n_modes):
-    """The ball's completed basis ``(l, n, m)`` (``m = -l .. l``, ordered by ``l``, ``n``, ``m``; the ground mode
-    first): ``(lam, B, rot)``, ``B`` the position matrix along ``z`` and ``rot(psi)`` the rotation about ``y`` by ``psi``
-    (the Wigner matrices ``exp(-i psi J_y)``, real)."""
-    l_max, n_max = n_modes
-    ls = np.repeat(np.arange(l_max + 1), n_max)                 # the (l, n) state of the plain basis, l-major
-    ns = np.tile(np.arange(n_max), l_max + 1)
-    # sphere_neumann_roots(0, n) holds the constant mode at 0: the plain basis's first state is (0, 0)
-    index = {}
-    lam: list[float] = []
-    for s, (l, n) in enumerate(zip(ls, ns)):
-        for m in range(-l, l + 1):
-            index[(l, n, m)] = len(lam)
-            lam.append(pore.lam[s])
-    N = len(lam)
-    B = np.zeros((N, N))
-    plain = {(l, n): s for s, (l, n) in enumerate(zip(ls, ns))}
-    for (l, n, m), i in index.items():
-        for n2 in range(n_max):
-            j = index.get((l + 1, n2, m))
-            if j is None:
-                continue
-            b = pore.B[plain[(l, n)], plain[(l + 1, n2)]] * np.sqrt((l + 1.0) ** 2 - m ** 2) / (l + 1.0)
-            B[i, j] = B[j, i] = b
-    # the (l, n) blocks of the rotation
-    jy = {}
-    for l in range(l_max + 1):
-        mm = np.arange(-l, l + 1)
-        up = np.sqrt(l * (l + 1.0) - mm[:-1] * (mm[:-1] + 1.0))
-        jp = np.diag(up, -1)                                    # J_+ |m> = sqrt(l(l+1) - m(m+1)) |m+1>
-        jy[l] = (jp - jp.T) / (2j)
-    evals = {l: np.linalg.eigh(jy[l]) for l in jy}
-    starts = {}
-    for (l, n, m), i in index.items():
-        if m == -l:
-            starts[(l, n)] = i
-
-    def rot(psi):
-        R = np.zeros((N, N))
-        for (l, n), i in starts.items():
-            w, V = evals[l]
-            d = (V * np.exp(-1j * psi * w)) @ V.conj().T
-            R[i:i + 2 * l + 1, i:i + 2 * l + 1] = d.real
-        return R
-
-    return np.asarray(lam), B, rot
-
-
 def _free_axial_signal(eff, dt, diffusivity):
     """The free-diffusion factor for an axially balanced, effective waveform."""
     F = np.concatenate([[0.0], np.cumsum(eff) * dt])
@@ -1086,18 +926,6 @@ def _free_axial_signal(eff, dt, diffusivity):
     F = F[:-1]
     exponent = dt * float(np.sum(F * F + F * eff * dt + eff * eff * dt * dt / 3.0))
     return complex(np.exp(-GAMMA ** 2 * float(diffusivity) * exponent))
-
-
-def _sphere_axes(pore, n_modes):
-    """The completed sphere basis and its three Cartesian position matrices."""
-    lam, Z, rotate_y = _sphere_basis(pore, n_modes)
-    R = rotate_y(np.pi / 2)
-    X = R @ Z @ R.T
-    l_max, n_radial = n_modes
-    m = np.concatenate([np.tile(np.arange(-l, l + 1), n_radial) for l in range(l_max + 1)])
-    phase = np.exp(-0.5j * np.pi * m)
-    Y = phase[:, None] * X * phase.conj()[None, :]
-    return lam, np.stack([X, Y, Z])
 
 
 def dephasing_ratio(g_max, D, size_m):
@@ -1337,115 +1165,34 @@ def _checked_modes(shape, g, dt, D, size, n_modes, target_error, solve, *, turni
                 break
 
 
-def _sparse_work(shape, modes, g, dt, D, size):
-    l, n = modes
-    states = _state_count(shape, modes)
-    runs = [(np.linalg.norm(amp), ns) for amp, ns in _runs(g) if any(amp)]
-    # A bound on the generator bandwidth and a conservative count of sparse
-    # matrix-vector products for the exponential action, including scaling.
-    decay = D * ((l + np.pi * (n + 1)) / (size / 2)) ** 2
-    work = sum(25 + 4 * dt * ns * (decay + GAMMA * amp * size / 2) for amp, ns in runs)
-    return states * (1 + (6 if shape == "sphere" else 2) * n) * work
-
-
-def _dense_vector(shape, modes, g, dt, D, size):
-    # Dense exponentials reuse propagators and cope well with stiff, small pores.
-    states = _state_count(shape, modes)
-    exponentials, products, _ = _runtime_work(g, True)
-    l, n = modes
-    stiff = D * dt * ((l + np.pi * n) / (size / 2)) ** 2 > 2
-    return (states <= 320 and (exponentials <= _MAX_EXACT_RUNS or stiff)
-            and (exponentials + products / 20) * states ** 3 <= _MAX_MODE_WORK)
-
-
 def _affordable(shape, modes, g, dt, D, size, turning):
+    if turning:
+        return _columns_affordable(shape, modes, g[:, None], dt, size)
     states = _state_count(shape, modes, turning)
-    if turning and not _dense_vector(shape, modes, g, dt, D, size):
-        return (states <= _MAX_SPARSE_STATES and states * modes[1] <= _MAX_SPARSE_RADIAL_STATES
-                and _state_count(shape, modes, False) <= _MAX_DEFAULT_STATES
-                and _sparse_work(shape, modes, g, dt, D, size) <= _MAX_SPARSE_WORK)
-    exps, products, steps = _runtime_work(g if turning else g[:, 0], turning)
+    exps, products, steps = _runtime_work(g[:, 0], turning)
     return states <= _MAX_DEFAULT_STATES and (exps + products / 20) * states ** 3 + steps * states ** 2 <= _MAX_MODE_WORK
 
 
-@lru_cache(maxsize=8)
-def _sparse_axes(shape, modes):
-    """Unit Cartesian operators, using adjacent angular orders and radial overlap blocks."""
-    sparse = need("scipy.sparse")
-    angular, radial = modes
-    sphere = shape == "sphere"
-    lam, B = _wall_scaled_modes(angular, radial, 3 if sphere else 2)
-    l, n = np.indices((angular + 1, radial))
-    axes: list[list[tuple[np.ndarray, np.ndarray, np.ndarray]]]
-    if sphere:
-        widths = 2 * l + 1
-        starts = l ** 2 * radial + n * widths
-        N = (angular + 1) ** 2 * radial
-        axes = [[], [], []]
-        for k in range(angular):
-            m = np.arange(-k, k + 1)
-            i = starts[k, :, None, None] + m + k
-            j = starts[k + 1, None, :, None] + m + k + 1
-            block = B[k * radial:(k + 1) * radial, (k + 1) * radial:(k + 2) * radial, None] / (k + 1)
-            axes[2].append((i, j, block * np.sqrt((k + 1) ** 2 - m ** 2)))
-            for shift in (-1, 1):
-                x = -shift * block * np.sqrt((k + 1 + shift * m) * (k + 2 + shift * m)) / 2
-                axes[0].append((i, j + shift, x))
-                axes[1].append((i, j + shift, 1j * shift * x))
-    else:
-        # Use the equivalent complex Fourier basis, with radial orders inside each m.
-        m = np.arange(-angular, angular + 1)
-        widths = np.ones((len(m), radial), dtype=int)
-        lam = lam.reshape(-1, radial)[abs(m)].ravel()
-        N = len(lam)
-        B = B.reshape(angular + 1, radial, angular + 1, radial)
-        axes = [[], []]
-        for k in range(len(m) - 1):
-            i, j = k * radial + n[0, :, None], (k + 1) * radial + n[0, None, :]
-            x = B[abs(m[k]), :, abs(m[k + 1]), :] / (np.sqrt(2) if 0 in m[k:k + 2] else 1)
-            axes[0].append((i, j, x))
-            axes[1].append((i, j, 1j * x))
-
-    operators = []
-    for blocks in axes:
-        A = sparse.csr_matrix((N, N), dtype=complex)
-        if blocks:
-            i, j, v = [np.concatenate([a.ravel() for a in arrays])
-                       for arrays in zip(*(np.broadcast_arrays(*block) for block in blocks))]
-            A = sparse.csr_matrix((v, (i, j)), shape=(N, N))
-        operators.append(A + A.conj().T)
-    return np.repeat(lam, widths.ravel()), operators
+def _nodes(reach):
+    return _table_nodes(float(reach))
 
 
-@lru_cache(maxsize=8)
-def _dense_axes(shape, modes, size):
-    pore = MatrixPore(shape, size, 1.0, n_modes=modes)
-    if shape == "sphere":
-        return _sphere_axes(pore, modes)
-    lam, X, rotate_z = _cylinder_basis(pore, modes)
-    R = rotate_z(np.pi / 2)
-    return lam, np.stack([X, R @ X @ R.T])
+def _pore_columns(shape, modes, g, dt, D, size):
+    """The echoes of the columns ``g`` (steps, columns, axes) in one pore, exact at every step (:mod:`._shared_steps`)."""
+    a = size if shape == "plane" else size / 2
+    lam, B, _, _ = _unit_modes(shape, modes)
+    return np.concatenate([_shared_steps.echoes(shape, modes, lam, B, D / a ** 2, GAMMA * a, g[:, k:k + _MAX_COLUMNS], dt, _nodes)
+                           for k in range(0, g.shape[1], _MAX_COLUMNS)])
+
+
+def _columns_affordable(shape, modes, g, dt, size):
+    a = size if shape == "plane" else size / 2
+    return (max(_shared_steps.family_sizes(shape, modes, g.shape[2] > 1)) <= _MAX_DEFAULT_STATES
+            and _shared_steps.work(shape, modes, g, GAMMA * a, dt, _nodes) <= _MAX_COLUMN_WORK * max(1, g.shape[1] / _MAX_COLUMNS))
 
 
 def _vector_echo(shape, modes, g, dt, D, size):
-    if _dense_vector(shape, modes, g, dt, D, size):
-        lam, axes = _dense_axes(shape, modes, size)
-        return _echo(lam, D, axes, g, dt, reuse_steps=True)
-    lam, axes = _sparse_axes(shape, modes)
-    decay = -D * lam / (size / 2) ** 2
-    diagonal = need("scipy.sparse").diags(decay, format="csr")
-    action = need("scipy.sparse.linalg").expm_multiply
-    state = np.zeros(len(lam), dtype=complex)
-    ground = 0 if shape == "sphere" else modes[0] * modes[1]
-    state[ground] = 1
-    for amp, ns in _runs(g):
-        tau = dt * ns
-        if any(amp):
-            generator = diagonal - (1j * GAMMA * size / 2) * sum(a * B for a, B in zip(amp, axes))
-            state = action(tau * generator, state, traceA=tau * decay.sum())
-        else:
-            state *= np.exp(tau * decay)
-    return state[ground]
+    return _pore_columns(shape, modes, g[:, None], dt, D, size)[0]
 
 
 def _physical_scalar(name, value, *, zero=False):
@@ -1716,10 +1463,101 @@ def matrix_restricted_signal(shape, g_axis, dt, D, size_m, *, n_modes=None, targ
     return (signal, info) if return_info else signal
 
 
+def _checked_columns(shape, g, dt, D, size, n_modes, target):
+    """:func:`_checked_modes` for the columns ``g`` (steps, columns, axes) of one pore: ``(magnitudes, infos)``. All columns share the
+    basis, the one the most demanding asks for, and every column has its own measured error."""
+    seeds = [_mode_seed(g[:, c], dt, D, size / 2) for c in range(g.shape[1])]
+    seed = tuple(max(pair[k] for pair, _ in seeds) for k in range(2))
+    peak = max(p for _, p in seeds)
+    modes = seed if n_modes is None else _mode_pair(n_modes)
+    columns = range(g.shape[1])
+    if not peak:
+        return np.ones(g.shape[1]), [ModeConvergence(modes, modes, 0.0) for _ in columns]
+    cache = {}
+
+    def at(pair):
+        if pair not in cache:
+            if not _columns_affordable(shape, pair, g, dt, size):
+                raise ValueError(f"n_modes: {shape} of diameter {size:.6g} m at peak q={peak:.6g} rad/m "
+                                 f"needs pair {pair} for the solve or truncation check, exceeding the resource limit")
+            cache[pair] = np.abs(_pore_columns(shape, pair, g, dt, D, size))
+        return cache[pair]
+    threshold = target if n_modes is not None else target / 2
+    while True:
+        l, n = modes
+        larger = tuple(max(max(s, k) + 2, k + k // 4) for s, k in zip(seed, modes, strict=True))
+        if not _columns_affordable(shape, larger, g, dt, size):
+            larger = max(seed[0], l) + 2, max(seed[1], n) + 2
+        value, reference = at(modes), at(larger)
+        error, near = np.abs(value - reference), np.zeros(g.shape[1])
+        adjacent = l + 1, n + 1
+        if np.any(error <= threshold):                    # a jump across several orders can hide a change between
+            near = np.where(error <= threshold, np.abs(value - at(adjacent)), 0.0)
+        worst = np.maximum(error, near)
+        if not np.all(np.isfinite(worst)):
+            raise ValueError(f"n_modes={modes} and {larger} produced a nonfinite truncation measurement")
+        if n_modes is not None or np.all(worst <= threshold):
+            over = int(np.count_nonzero(worst > target))
+            if over:
+                c = int(np.argmax(worst))
+                warnings.warn(f"n_modes={modes} changes the {shape} signal by {worst[c]:.6g} at {larger if error[c] >= near[c] else adjacent}, "
+                              f"exceeding target_error={float(target):.6g} in {over} of {len(worst)} signals", UserWarning, stacklevel=3)
+            return value, [ModeConvergence(modes, larger if error[c] >= near[c] else adjacent, float(worst[c])) for c in columns]
+        for pair in ((l, larger[1]), (larger[0], n), larger):          # which cutoff changed the signals
+            if np.all(np.abs(at(pair) - reference) <= threshold):
+                modes = pair
+                break
+
+
+def _physical_columns(name, value, count, *, zero=False):
+    v = _real_array(name, value)
+    if v.ndim > 1 or v.shape not in ((), (1,), (count,)) or not np.all(np.isfinite(v)) or np.any(v < 0) or (not zero and np.any(v == 0)):
+        raise ValueError(f"{name} must be one finite {'non-negative' if zero else 'positive'} number, or one for each of the {count} waveforms")
+    return np.broadcast_to(v, (count,)).astype(np.float64)
+
+
 def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None, target_error=1e-4, return_info=False):
-    """Evaluate the schedules separately, reusing cached mode matrices. With ``return_info``, also return their
-    mode information in measurement order."""
-    rows = [matrix_restricted_signal(shape, g, dt, D, size_m, n_modes=n_modes, target_error=target_error,
-                                     return_info=True) for g in g_axes]
-    signals = np.array([value for value, _ in rows])
-    return (signals, tuple(info for _, info in rows)) if return_info else signals
+    """The signal magnitudes of many waveforms at once, ``(n_waveforms,)``: the many of :func:`matrix_restricted_signal`.
+
+    ``g_axes`` holds a waveform a signal (T/m), ``(n_waveforms, n_steps)`` along one axis or ``(n_waveforms, n_steps, 3)``; a list may
+    hold waveforms of different lengths. ``D`` (m^2/s) and ``size_m`` (m) are one number, or one for each waveform. A curve over strengths is
+    ``strengths[:, None] * waveform``; one over sizes as well repeats it and gives ``size_m`` for each.
+
+    Every step is exact, and the signals of one pore share what costs time: fifty strengths make as many matrix exponentials as one.
+    They share the mode pair too, the one the most demanding waveform asks for; the change at a larger basis is measured for each and is
+    within ``target_error``, or warned of for a given pair, as for a single signal. With ``return_info``, also the mode information of each
+    (None for planes, whose cosine count is fixed)."""
+    waves = [_real_array("g_axes", g) for g in g_axes]
+    turning = bool(waves) and waves[0].ndim == 2
+    if not isinstance(shape, str) or shape not in (VECTOR_DEFAULT_MODES if turning else DEFAULT_MODES):
+        raise ValueError(f"shape {shape!r} is unsupported for these waveforms")
+    if any(g.ndim != 1 + turning or (turning and g.shape[1] != 3) or len(g) == 0 or not np.all(np.isfinite(g)) for g in waves):
+        raise ValueError("g_axes must hold finite non-empty waveforms, all along one axis or all with three axes")
+    dt = _physical_scalar("dt", dt)
+    D = _physical_columns("D", D, len(waves), zero=True)
+    size = _physical_columns("size_m", size_m, len(waves))
+    target = _real_array("target_error", target_error)
+    if target.ndim != 0 or not 0 < target <= 1:
+        raise ValueError("target_error must be a positive absolute error at most 1")
+    # rest at the end changes nothing: the even spread does not decay
+    g = np.zeros((max(map(len, waves), default=0), len(waves), 3 if turning else 1))
+    for c, wave in enumerate(waves):
+        g[:len(wave), c] = wave if turning else wave[:, None]
+    axial = np.ones(len(waves))
+    if turning and shape == "cylinder":
+        axial = np.array([abs(_free_axial_signal(wave[:, 2], dt, d)) for wave, d in zip(waves, D, strict=True)])
+        g = g[..., :2]
+    signals, infos = np.empty(len(waves)), [None] * len(waves)
+    for pore in sorted(set(zip(size.tolist(), D.tolist(), strict=True))):
+        mine = np.flatnonzero((size == pore[0]) & (D == pore[1]))
+        if shape == "plane":
+            modes = DEFAULT_MODES[shape] if n_modes is None else n_modes
+            if not isinstance(modes, (int, np.integer)):
+                raise ValueError(f"a plane has one mode index: n_modes is the count of cosine modes (an int), not {modes!r}")
+            signals[mine] = np.abs(_pore_columns(shape, int(modes), g[:, mine], dt, pore[1], pore[0]))
+            continue
+        signals[mine], own = _checked_columns(shape, g[:, mine], dt, pore[1], pore[0], n_modes, float(target))
+        for c, info in zip(mine, own, strict=True):
+            infos[c] = info
+    signals = signals * axial
+    return (signals, tuple(infos)) if return_info else signals

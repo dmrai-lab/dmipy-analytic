@@ -184,8 +184,7 @@ PORES = (("plane", 8e-6, 16), ("cylinder", 6e-6, (8, 6)), ("sphere", 10e-6, (8, 
 
 
 def g06_matrix_method(api):
-    out = {"DEFAULT_MODES": repr(api.DEFAULT_MODES), "RADIAL_NODES": api.RADIAL_NODES,
-           "ANGULAR_NODES": api.ANGULAR_NODES}
+    out = {"DEFAULT_MODES": repr(api.DEFAULT_MODES)}
     for m in range(4):
         out[f"cylinder_neumann_roots/{m}"] = api.cylinder_neumann_roots(m, 6)
         out[f"sphere_neumann_roots/{m}"] = api.sphere_neumann_roots(m, 6)
@@ -199,14 +198,16 @@ def g06_matrix_method(api):
         fixed = api.DEFAULT_MODES[shape] if modes is None else modes
         pore = api.MatrixPore(shape, size, 2e-9, n_modes=fixed)
         small = modes is not None
-        out[f"{key}/lam"] = pore.lam if small else _digest(pore.lam)
-        out[f"{key}/B"] = pore.B if small else _digest(pore.B)
+        out[f"{key}/lam"] = pore.lam
+        # a large position matrix by what it does to a ramp over the states: a few hundred numbers, each of which a tolerance can judge
+        out[f"{key}/B" if small else f"{key}/B_on_a_ramp"] = pore.B if small else pore.B @ np.arange(1.0, len(pore.lam) + 1.0)
         for name, g in waveforms.items():
             out[f"{key}/signal/{name}"] = pore.signal(g, dt)
-        out[f"{key}/restricted_signal"] = api.matrix_restricted_signal(shape, waveforms["pgse"], dt, 2e-9, size,
-                                                                         n_modes=fixed)
-        out[f"{key}/restricted_batch"] = api.matrix_restricted_batch(
+        out[f"{key}/restricted_signal"] = complex(api.matrix_restricted_signal(shape, waveforms["pgse"], dt, 2e-9, size, n_modes=fixed))
+        batch = api.matrix_restricted_batch(
             shape, np.stack([waveforms["pgse"] * s for s in (0.25, 1.0, 1.5)]), dt, 1.7e-9, size, n_modes=fixed)
+        for i, signal in enumerate(batch):
+            out[f"{key}/restricted_batch/{i}"] = complex(signal)
     out["refused/plane_pair"] = _refusal(api.MatrixPore, "plane", 1e-5, 2e-9, n_modes=(4, 4))
     out["refused/cylinder_int"] = _refusal(api.MatrixPore, "cylinder", 1e-5, 2e-9, n_modes=8)
     out["refused/shape"] = _refusal(api.MatrixPore, "cube", 1e-5, 2e-9, n_modes=8)

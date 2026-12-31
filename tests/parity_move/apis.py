@@ -48,8 +48,7 @@ EPG = ("Pulse", "Winding", "Schedule", "Pathway", "enumerate_pathways", "splice_
        "ste_schedule", "ste_amplitude")
 EPG_STATE = ("rf_operator", "EPGState", "split_by_gate", "train_weights")
 ORIENTATION = ("watson_zonal_ratios", "watson_sh", "bingham_normalization", "bingham_canonical_sh", "bingham_sh")
-MATRIX = ("MatrixPore", "matrix_restricted_signal", "matrix_restricted_batch", "DEFAULT_MODES", "RADIAL_NODES",
-          "ANGULAR_NODES")
+MATRIX = ("MatrixPore", "matrix_restricted_signal", "matrix_restricted_batch", "DEFAULT_MODES")
 MT = ("forward_rate", "backward_rate", "bound_fraction", "kappa_MT_from_forward_rate", "dwell_time_from_fraction",
       "two_pool_generator", "evolve_two_pool", "bloch_mcconnell_transverse", "bloch_mcconnell_longitudinal",
       "mt_z_spectrum")

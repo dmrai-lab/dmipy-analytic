@@ -413,33 +413,273 @@
   },
   {
    "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/B",
+   "reason": "the position matrix is in closed form and no longer a quadrature on 4,000 points: moved by 2e-7 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/restricted_batch/0",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 5e-11 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/restricted_batch/1",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 7e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/restricted_batch/2",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/restricted_signal",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 6e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
    "key": "cylinder/6e-06/(8, 6)/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9847551717 before, 0.9847750697 with every step's own exponential, towards which the split goes (0.9847747568 at eight parts a step)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9847551717 before, 0.9847750697 with every step's own exponential, towards which the split goes (0.9847747568 at eight parts a step); and the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 9e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/signal/one_step",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-12 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/signal/pgse",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 6e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/(8, 6)/signal/ramped",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 4e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/B_on_a_ramp",
+   "reason": "the position matrix is in closed form and no longer a quadrature on 4,000 points: moved by 6e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/restricted_batch/0",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 5e-11 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/restricted_batch/1",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 7e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/restricted_batch/2",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/restricted_signal",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 6e-10 of its value at most"
   },
   {
    "group": "g06_matrix_method",
    "key": "cylinder/6e-06/None/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9847550632 before, 0.9847750542 with every step's own exponential, towards which the split goes (0.9847747370 at eight parts a step)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9847550632 before, 0.9847750542 with every step's own exponential, towards which the split goes (0.9847747370 at eight parts a step); and the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 9e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/signal/one_step",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-12 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/signal/pgse",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 6e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "cylinder/6e-06/None/signal/ramped",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 4e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/B_on_a_ramp",
+   "reason": "the position matrix is in closed form and no longer a quadrature on 4,000 points: moved by 4e-7 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/restricted_batch/0",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 9e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/restricted_batch/1",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/restricted_batch/2",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 4e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/restricted_signal",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
   },
   {
    "group": "g06_matrix_method",
    "key": "plane/1.2e-05/None/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9644415737 before, 0.9644677204 with every step's own exponential, towards which the split goes (0.9644673109 at eight parts a step)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9644415737 before, 0.9644677204 with every step's own exponential, towards which the split goes (0.9644673109 at eight parts a step); and the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 5e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/signal/one_step",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 3e-11 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/signal/pgse",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/1.2e-05/None/signal/ramped",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 7e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/B",
+   "reason": "the position matrix is in closed form and no longer a quadrature on 4,000 points: moved by 8e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/restricted_batch/0",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 4e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/restricted_batch/1",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 6e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/restricted_batch/2",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/restricted_signal",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 5e-9 of its value at most"
   },
   {
    "group": "g06_matrix_method",
    "key": "plane/8e-06/16/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708484161 before, 0.9708726273 with every step's own exponential, towards which the split goes (0.9708722477 at eight parts a step)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708484161 before, 0.9708726273 with every step's own exponential, towards which the split goes (0.9708722477 at eight parts a step); and the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 4e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/signal/one_step",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 9e-12 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/signal/pgse",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 5e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "plane/8e-06/16/signal/ramped",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 3e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/B",
+   "reason": "the position matrix is in closed form and no longer a quadrature on 4,000 points: moved by 4e-6 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/restricted_batch/0",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 9e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/restricted_batch/1",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/restricted_batch/2",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 4e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/restricted_signal",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
   },
   {
    "group": "g06_matrix_method",
    "key": "sphere/1e-05/(8, 6)/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708014660 before, 0.9708257068 with every step's own exponential, towards which the split goes (0.9708253276 at eight parts a step)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708014660 before, 0.9708257068 with every step's own exponential, towards which the split goes (0.9708253276 at eight parts a step); and the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 10e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/signal/one_step",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 3e-11 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/signal/pgse",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/(8, 6)/signal/ramped",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 7e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/B_on_a_ramp",
+   "reason": "the position matrix is in closed form and no longer a quadrature on 4,000 points: moved by 10e-6 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/restricted_batch/0",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 9e-10 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/restricted_batch/1",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/restricted_batch/2",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 4e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/restricted_signal",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
   },
   {
    "group": "g06_matrix_method",
    "key": "sphere/1e-05/None/signal/ogse",
-   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708011956 before, 0.9708256085 with every step's own exponential, towards which the split goes (0.9708252248 at eight parts a step)"
+   "reason": "the cosine changes at almost every step, and each step was split once in time: 0.9708011956 before, 0.9708256085 with every step's own exponential, towards which the split goes (0.9708252248 at eight parts a step); and the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 10e-9 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/signal/one_step",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 3e-11 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/signal/pgse",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 2e-8 of its value at most"
+  },
+  {
+   "group": "g06_matrix_method",
+   "key": "sphere/1e-05/None/signal/ramped",
+   "reason": "the position matrix behind it is in closed form and no longer a quadrature on 4,000 points: moved by 7e-9 of its value at most"
   }
  ]
 }
