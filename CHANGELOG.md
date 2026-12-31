@@ -4,6 +4,15 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **The Gaussian-phase loss of a small pore under a sampled waveform is right.** `cylinder.gaussian_phase_waveform`,
+  `sphere.gaussian_phase_waveform`, their JAX twins and `confined.signal` summed the memory of a mode at the samples and not
+  over the steps. Where water crosses the pore within one step the loss `1 - S` came out far too large, without a word: under a
+  pulse pair at steps of 50 us and 2 um^2/ms, 22 times in a sphere and 17 times in a cylinder of 0.1 um radius, 2.5 and 2.0
+  times at 0.3 um, 1.25 and 1.16 times at 0.5 um, 1.02 and 1.01 times at 1 um; more at longer steps. The waveform is now held
+  over each step and integrated exactly, whatever the step: a rectangular pair gives `gaussian_phase` to rounding, and
+  cutting the steps changes nothing. **Who gets other numbers:** pores under some 2 um in radius, or longer steps; from 3 um on
+  the loss moves by 0.11 per cent at most at steps of 0.1 ms. A cosine or a ramp is now the staircase of its values: give
+  them at the middle of the steps.
 - **A traced waveform says when its steps are not measured.** The JAX twins of `BlochTorrey1D.signal` and
   `matrix_restricted_signal` settle the parts of a step on concrete waveforms; under tracing they played the steps as they
   stand and only the documentation said so. They now warn, once a tracing, by name (`split_not_measured`), unless the parts

@@ -122,24 +122,24 @@ def _cosine(G, frequency, duration, n_t):
 
 
 def test_the_cosine_closed_form_is_the_limit_of_the_sampled_waveform():
-    """The error of the sampled waveform halves when the step halves (the recursion is first order in ``dt``)."""
+    """A cosine held at the middle of its steps: the error falls with the square of the step."""
     d, G, f, duration = 4e-6, 0.1, 100.0, 0.02
     exact = cylinder.gaussian_phase_cosine(G, 2 * np.pi * f, duration, d, D, n_roots=30)
     errors = []
     for n_t in (200, 400, 800):
         g, dt = _cosine(G, f, duration, n_t)
         errors.append(abs(cylinder.gaussian_phase_waveform(g, dt, d, D, n_roots=30) - exact))
-    assert errors[1] < 0.6 * errors[0] and errors[2] < 0.6 * errors[1] and errors[2] < 1e-4
+    assert errors[1] < 0.3 * errors[0] and errors[2] < 0.3 * errors[1] and errors[2] < 1e-6
 
 
-def test_the_waveform_form_of_a_rectangular_pgse_converges_to_the_closed_form():
-    d, delta, Delta, G = 4e-6, 0.01, 0.03, 0.08
-    exact = cylinder.gaussian_phase(G, delta, Delta, d, D, n_roots=30)
-    errors = []
-    for steps in (100, 200, 400):
-        g, dt = _pgse(G, delta, Delta, steps)
-        errors.append(abs(cylinder.gaussian_phase_waveform(g, dt, d, D, n_roots=30) - exact))
-    assert errors[1] < 0.6 * errors[0] and errors[2] < 0.6 * errors[1] and errors[2] < 2e-4
+@pytest.mark.parametrize("radius_um", [0.1, 0.3, 1.0, 5.0])
+@pytest.mark.parametrize("steps", [10, 200])
+def test_the_waveform_form_of_a_rectangular_pgse_is_the_closed_form_on_any_steps(radius_um, steps):
+    """The loss itself, for the signal of a small pore looks like one: there the water relaxes many times within one step."""
+    d, delta, Delta, G = 2e-6 * radius_um, 0.01, 0.03, 80.0 if radius_um < 1 else 0.08
+    g, dt = _pgse(G, delta, Delta, steps)
+    loss = -np.log(cylinder.gaussian_phase(G, delta, Delta, d, D, n_roots=30))
+    assert -np.log(cylinder.gaussian_phase_waveform(g, dt, d, D, n_roots=30)) == pytest.approx(loss, rel=1e-10, abs=0)
 
 
 def test_the_fast_eigenmode_form_is_the_long_pulse_limit_of_the_rectangular_form():

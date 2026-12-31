@@ -9,6 +9,7 @@ import jax.numpy as jnp
 from ...constants import GAMMA
 from ...restricted.cylinder import neumann_roots_table
 from ...restricted.matrix_method import cylinder_neumann_roots
+from .._gaussian_phase import mode_integral
 from . import plane
 
 __all__ = ["sgp_long_time", "sgp", "gaussian_phase", "gaussian_phase_waveform", "gaussian_phase_cosine",
@@ -95,8 +96,8 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
 
 
 def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAMMA):
-    """The twin of :func:`dmipy_analytic.restricted.cylinder.gaussian_phase_waveform`: the causal recursion of each
-    root is a ``jax.lax.scan``. Needs ``float64``."""
+    """The twin of :func:`dmipy_analytic.restricted.cylinder.gaussian_phase_waveform`: the waveform is held
+    over its steps. Needs ``float64``."""
     G = jnp.asarray(G)
     R = diameter / 2.0
     D = diffusivity
@@ -104,17 +105,7 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     lam_n = (mu_n / R) ** 2
     B_n = 2.0 * (R / mu_n) ** 2 / (mu_n ** 2 - 1.0)
 
-    def compute_I_k(lkd):
-        decay_step = jnp.exp(-lkd * dt)
-
-        def scan_fn(H_prev, G_n):
-            H_n = H_prev * decay_step + G_n * dt
-            return H_n, H_n
-
-        _, H = jax.lax.scan(scan_fn, jnp.zeros(()), G)
-        return 2.0 * jnp.dot(G * dt, H) - jnp.dot(G, G) * dt ** 2
-
-    I_k = jax.vmap(compute_I_k)(lam_n * D)
+    I_k = jax.vmap(lambda rate: mode_integral(G, dt, rate))(lam_n * D)
     phi = 0.5 * gamma ** 2 * jnp.sum(B_n * I_k)
     return jnp.exp(-phi)
 

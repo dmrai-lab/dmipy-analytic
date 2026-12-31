@@ -25,6 +25,9 @@ import pytest
 pytest.importorskip("jax")
 pytest.importorskip("scipy.special")
 
+import jax
+import jax.numpy as jnp
+
 from dmipy_analytic.restricted import cylinder
 from dmipy_analytic.jax.restricted import cylinder as jcylinder
 from .rounding import BESSEL_OPERATIONS, U64, x64
@@ -112,3 +115,22 @@ def test_capped_forms():
     fb = cylinder.capped_sgp(q_perp, q_par, tau, d, L, D)
     assert np.all(np.abs(a - fa) <= 1e-12 * fa)
     assert np.all(np.abs(b - fb) <= (1000 * 16 * 2 * BESSEL_OPERATIONS + 4000) * U64 * np.maximum(fb, 1e-3))
+
+
+def test_a_small_pore_under_long_steps_and_its_slope():
+    """Steps of 50 us in a pore of 0.1 to 5 um radius: the closed form of the pair, on both sides of one decay a step, and the
+    slope in the diameter is the one of differences."""
+    delta, Delta, dt = 0.01, 0.03, 5e-5
+    g = np.zeros(800)
+    g[:200], g[600:] = 1.0, -1.0
+
+    def loss(diameter, G):
+        return -jnp.log(jcylinder.gaussian_phase_waveform(G * g, dt, diameter, D, n_roots=20))
+
+    with x64():
+        for radius in (1e-7, 3e-7, 1e-6, 5e-6):
+            d, G = 2 * radius, 80.0 if radius < 1e-6 else 0.08
+            closed = -np.log(cylinder.gaussian_phase(G, delta, Delta, d, D, n_roots=20))
+            assert float(loss(d, G)) == pytest.approx(closed, rel=1e-9, abs=0)
+            slope = (float(loss(1.0001 * d, G)) - float(loss(0.9999 * d, G))) / (2e-4 * d)
+            assert float(jax.grad(loss)(d, G)) == pytest.approx(slope, rel=1e-5, abs=0)

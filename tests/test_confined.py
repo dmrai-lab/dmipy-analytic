@@ -1,6 +1,6 @@
 """Water in a harmonic potential (``dmipy_analytic.confined``): the free-diffusion limit and the smooth approach to it,
-the refusal of an unbalanced waveform along a free axis, the one-mode step shared with the cylinder and the sphere, the
-closed forms of two and four rectangular pulses against the sampled waveform (error falling with the samples), the
+the refusal of an unbalanced waveform along a free axis, the one-mode step shared with the cylinder and the sphere (against quadrature and against itself on finer steps), the
+closed forms of two and four rectangular pulses against the waveform on any steps, the
 direction average (series against quadrature, each with its stated error; three different rates against an
 independent Monte Carlo over rotations) and the four numbers quoted for the figure of the 2021 article."""
 from math import factorial
@@ -100,23 +100,36 @@ def test_bad_waveforms_are_refused():
 
 # ------------------------------------------------------------------------------------------------------ the one step
 
-BASE_HEX = {                                      # outputs of the cylinder and sphere forms on the base, before the move
-    "cyl50": "0x1.ffeb19acc1254p-1", "sph50": "0x1.ffe0335e8dc4ap-1", "sph1_50": "0x1.ffc0d43cf423ap-1",
-    "cyl333": "0x1.ffaf9e182068fp-1", "sph333": "0x1.ff6ce21f124dep-1", "sph1_333": "0x1.ff2eac6554187p-1",
-}
+def _by_quadrature(G, dt, kernel):
+    """``int int G(t) G(t') kernel(|t - t'|)`` of a waveform held over its steps, step by step with Gauss points: a step with
+    itself is cut along ``t = t'``, where the kernel has its corner."""
+    x, w = np.polynomial.legendre.leggauss(80)
+    x, w = 0.5 * dt * (x + 1), 0.5 * dt * w
+    total = 0.0
+    for i, g in enumerate(G):
+        total += g * g * 2 * sum(wa * a / dt * np.sum(w * kernel(a - x * a / dt)) for a, wa in zip(x, w))
+        for j in range(i):
+            total += 2 * g * G[j] * np.sum(np.outer(w, w) * kernel((i - j) * dt + x[:, None] - x[None, :]))
+    return total
 
 
-def test_cylinder_and_sphere_keep_their_numbers_bit_for_bit_through_the_shared_step():
-    pytest.importorskip("scipy.special")
-    from dmipy_analytic.restricted import cylinder, sphere
-    rng = np.random.default_rng(7)
-    out = {}
-    for n_t in (50, 333):
-        G = rng.normal(size=(n_t, 3)) * 0.05
-        out[f"cyl{n_t}"] = cylinder.gaussian_phase_waveform(G[:, 0], 1e-4, 5e-6, 2e-9, n_roots=30)
-        out[f"sph{n_t}"] = sphere.gaussian_phase_waveform(G, 1e-4, 5e-6, 2e-9, n_roots=30)
-        out[f"sph1_{n_t}"] = sphere.gaussian_phase_waveform(G[:, 0], 1e-4, 8e-6, 2e-9, n_roots=100)
-    assert {k: float(v).hex() for k, v in out.items()} == BASE_HEX
+@pytest.mark.parametrize("decays_in_a_step", [1e-3, 0.3, 0.999, 1.001, 4.0, 40.0])
+def test_a_step_is_integrated_and_not_sampled(decays_in_a_step):
+    G, dt = np.array([1.0, 0.4, -0.7, 0.0, -1.2]), 5e-5
+    rate = decays_in_a_step / dt
+    assert mode_integral(G, dt, rate) == pytest.approx(_by_quadrature(G, dt, lambda s: np.exp(-rate * s)), rel=1e-12, abs=0)
+    _, S = memory_moments(G, dt, rate)
+    assert S[0, 0] == pytest.approx(_by_quadrature(G, dt, lambda s: -np.expm1(-rate * s) / rate), rel=1e-12, abs=0)
+
+
+@pytest.mark.parametrize("rate", [0.0, 1.0, 1e3, 2e4, 5e6])
+def test_the_same_waveform_on_finer_steps_gives_the_same_number(rate):
+    G, dt = _balanced_random(60)[:, 0] + 0.003, 5e-5
+    fine = np.repeat(G, 100)
+    (_, S), (_, S_fine) = memory_moments(G, dt, rate), memory_moments(fine, dt / 100, rate)
+    assert S_fine[0, 0] == pytest.approx(S[0, 0], rel=1e-11, abs=0)
+    if rate:
+        assert mode_integral(fine, dt / 100, rate) == pytest.approx(mode_integral(G, dt, rate), rel=1e-11, abs=0)
 
 
 @pytest.mark.parametrize("rate", [2.0, 150.0, 4e3, 3e5])
@@ -128,34 +141,30 @@ def test_the_rearranged_step_is_the_recursion_where_both_are_accurate(rate):
     assert split == pytest.approx(mode_integral(np.ascontiguousarray(g), dt, rate), rel=1e-9)
     G3 = np.stack([g, 2 * g, -g], axis=1)
     M3, S3 = memory_moments(G3, dt, rate)
-    assert S3[0, 1] == pytest.approx(2 * S[0, 0], rel=1e-12) and S3[0, 2] == pytest.approx(-S[0, 0], rel=1e-12)
+    assert S3[0, 1] == pytest.approx(2 * S[0, 0], rel=1e-12, abs=0) and S3[0, 2] == pytest.approx(-S[0, 0], rel=1e-12, abs=0)
     assert np.array_equal(S3, S3.T)
 
 
-# ------------------------------------------------------------------------------------- closed forms against sampling
+# ------------------------------------------------------------------------------------- closed forms against the steps
 
-def _errors(make, closed):
-    return [abs(make(n) - closed) for n in (20, 40, 80, 160)]
-
-
-def test_two_pulses_closed_form_is_the_limit_of_the_sampled_waveform():
+@pytest.mark.parametrize("steps", [1, 7, 40])
+def test_two_pulses_on_the_steps_give_the_closed_form(steps):
     omega = [60.0, 200.0, 0.0]                                 # one axis free: the pair is balanced
     for n in ([1, 0, 0], [0, 0, 1], list(np.array([1.0, 2.0, 2.0]) / 3)):
         closed = confined.pgse_signal(G0, DELTA, BIG_DELTA, D, omega, n)
-        err = _errors(lambda m, n=n: confined.signal(*_pair_waveform(m, n), D, omega), closed)
-        assert all(err[i + 1] < err[i] / 3.5 for i in range(3)) and err[3] < 1e-5
+        assert confined.signal(*_pair_waveform(steps, n), D, omega) == pytest.approx(closed, rel=1e-12)
         assert 1e-4 < closed < 0.999                           # an exponent that is not negligible
 
 
-def test_four_pulses_closed_form_is_the_limit_of_the_sampled_waveform():
+@pytest.mark.parametrize("steps", [1, 7, 40])
+def test_four_pulses_on_the_steps_give_the_closed_form(steps):
     omega = [60.0, 200.0, 0.0]
     n1 = np.array([1.0, 0.0, 0.0])
     for ang in (0.0, 1.1, np.pi):
         n2 = np.array([np.cos(ang), np.sin(ang), 0.0])
         n1c = np.array([0.6, 0.0, 0.8]) if ang == 1.1 else n1
         closed = confined.dde_signal(G0, DELTA, BIG_DELTA, TM, D, omega, n1c, n2)
-        err = _errors(lambda m, a=n1c, b=n2: confined.signal(*_pair_waveform(m, a, b), D, omega), closed)
-        assert all(err[i + 1] < err[i] / 3.5 for i in range(3)) and err[3] < 1e-5
+        assert confined.signal(*_pair_waveform(steps, n1c, n2), D, omega) == pytest.approx(closed, rel=1e-12)
 
 
 def test_the_cross_term_changes_the_signal_with_the_mixing_time():

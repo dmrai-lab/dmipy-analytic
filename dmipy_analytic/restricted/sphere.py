@@ -181,17 +181,17 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
 
 
 def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAMMA):
-    r"""The signal inside a sphere of a sampled gradient waveform in the Gaussian-phase approximation,
+    r"""The signal inside a sphere of a gradient waveform held over its steps, in the Gaussian-phase approximation,
     ``exp(-(gamma^2/2) sum_k B_k int int G(t) . G(t') exp(-a_k D |t - t'|) dt dt')`` with ``B_k = 2 (R/x_k)^2 /
     (x_k^2 - 2)``, ``a_k = (x_k/R)^2`` and ``x_k`` the roots of ``j_1'``.
 
     Parameters
     ----------
     G : array_like, shape (n_t,) or (n_t, c)
-        The gradient at the samples, T/m: one component, or ``c`` Cartesian components whose phases add (the sphere
+        The gradient over each step, T/m: one component, or ``c`` Cartesian components whose phases add (the sphere
         is isotropic, so any waveform, rotating or tensor-valued, is covered).
     dt : float
-        The sampling interval, s.
+        The length of a step, s.
     diameter : float
         The diameter ``2 R`` of the sphere, m.
     diffusivity : float
@@ -201,9 +201,9 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     gamma : float
         The gyromagnetic ratio, rad/(s T).
 
-    Assumes impermeable walls and a Gaussian phase distribution. The double integral over a sampled waveform is
-    evaluated by the causal recursion ``H_i = H_{i-1} e^{-a_k D dt} + G_i dt`` with the diagonal counted once,
-    ``I_k = 2 sum_i G_i dt H_i - dt^2 sum_i G_i^2``. Source: Stepisnik J (1981), Physica B+C 104:350; Xu J et al.
+    Assumes impermeable walls and a Gaussian phase distribution. The double integral is exact for the held waveform, however
+    many times a mode decays within a step (:func:`dmipy_analytic._gaussian_phase.mode_integral`): a rectangular pair on
+    the steps gives :func:`gaussian_phase` to rounding. Source: Stepisnik J (1981), Physica B+C 104:350; Xu J et al.
     (2009), J. Magn. Reson. 200:189-197, Eq. 3 (the sphere); Murday and Cotts (1968), J. Chem. Phys. 48:4938.
     """
     G = np.asarray(G, dtype=np.float64)

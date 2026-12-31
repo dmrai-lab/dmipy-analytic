@@ -24,3 +24,13 @@ name = "the JAX twins import numpy and jax"
 kind = "third-party"
 from = "dmipy_analytic.jax"
 allowed = ["numpy", "jax"]
+
+[accept]
+# the sums over a waveform are over its held steps now, and no longer over samples: what these tests held is gone, and a stronger one stands in the place of each
+assertions = [
+    "tests/restricted/test_cylinder.py::test_the_waveform_form_of_a_rectangular_pgse_converges_to_the_closed_form:40df90f55a the loss is the closed form's to 1e-10 on any steps: test_the_waveform_form_of_a_rectangular_pgse_is_the_closed_form_on_any_steps",
+    "tests/restricted/test_sphere.py::test_the_waveform_form_of_a_rectangular_pgse_converges_to_the_closed_form:40df90f55a the loss is the closed form's to 1e-10 on any steps: test_the_waveform_form_of_a_rectangular_pgse_is_the_closed_form_on_any_steps",
+    "tests/test_confined.py::test_cylinder_and_sphere_keep_their_numbers_bit_for_bit_through_the_shared_step:62b64e8b53 it pinned the sampled numbers, which were wrong; test_a_step_is_integrated_and_not_sampled holds the step to a quadrature",
+    "tests/test_confined.py::test_two_pulses_closed_form_is_the_limit_of_the_sampled_waveform:174e3c3205 equal to 1e-12 on any steps: test_two_pulses_on_the_steps_give_the_closed_form",
+    "tests/test_confined.py::test_four_pulses_closed_form_is_the_limit_of_the_sampled_waveform:892c4e2e81 equal to 1e-12 on any steps: test_four_pulses_on_the_steps_give_the_closed_form",
+]
