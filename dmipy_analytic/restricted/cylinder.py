@@ -120,8 +120,12 @@ def sgp(q, tau, diameter, diffusivity, n_roots=20, n_functions=50):
     return np.where(q != 0, res, 1.0).reshape(shape)
 
 
+@lru_cache(maxsize=None)
 def _gaussian_phase_roots(n_roots):
-    return cylinder_neumann_roots(1, n_roots)
+    """The first ``n_roots`` roots of ``J_1'(x) = 0``, found once."""
+    roots = cylinder_neumann_roots(1, n_roots)
+    roots.setflags(write=False)
+    return roots
 
 
 def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GAMMA):
@@ -136,10 +140,10 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
         The gradient amplitude perpendicular to the axis, T/m.
     delta, Delta : array_like
         The gradient pulse duration and separation, s; they broadcast against ``G``.
-    diameter : float
-        The diameter ``2 R`` of the cylinder, m.
-    diffusivity : float
-        The diffusivity across the cylinder, m^2/s.
+    diameter : array_like
+        The diameter ``2 R`` of the cylinder, m; it broadcasts against them too.
+    diffusivity : array_like
+        The diffusivity across the cylinder, m^2/s; likewise.
     n_roots : int
         The number of roots of ``J_1'`` summed.
     gamma : float
@@ -151,8 +155,8 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
     Reson. B 103:255-260; the Gaussian phase approximation of Neuman (1974), J. Chem. Phys. 60:4508.
     """
     roots = _gaussian_phase_roots(n_roots)
-    D = diffusivity
-    radius = diameter / 2.
+    D = np.asarray(diffusivity, dtype=float)[..., None]
+    radius = np.asarray(diameter, dtype=float)[..., None] / 2.
     delta = np.asarray(delta, dtype=float)[..., None]
     Delta = np.asarray(Delta, dtype=float)[..., None]
     first_factor = -2 * (np.asarray(G, dtype=float) * gamma) ** 2
@@ -178,14 +182,16 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
 
     Parameters
     ----------
-    G : array_like, shape (n_t,)
-        The gradient along one direction perpendicular to the axis, constant over each step, T/m.
+    G : array_like, shape (n_t,) or (..., n_t)
+        The gradient along one direction perpendicular to the axis, constant over each step, T/m; the leading axes are waveforms.
     dt : float
         The length of a step, s.
-    diameter : float
-        The diameter ``2 R`` of the cylinder, m.
-    diffusivity : float
-        The diffusivity across the cylinder, m^2/s.
+    diameter : array_like
+        The diameter ``2 R`` of the cylinder, m; it broadcasts against the leading axes of ``G``: one size, one for each
+        waveform, or ``sizes[:, None]`` for every size under every waveform.
+    diffusivity : array_like
+        The diffusivity across the cylinder, m^2/s; likewise. For a curve over strengths of ONE waveform one call is enough:
+        ``S(s G) = S(G)^(s^2)``.
     n_roots : int
         The number of roots of ``J_1'`` summed.
     gamma : float
@@ -198,20 +204,11 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     104:350-364 (the Gaussian-phase signal of an arbitrary waveform); Xu J et al. (2009), J. Magn. Reson. 200:189-197,
     Eq. 3.
     """
-    G_f64 = np.array(G, dtype=np.float64)                  # a contiguous copy (the dot products)
-    R = diameter / 2.0
-    D = diffusivity
-
+    R = np.asarray(diameter, dtype=np.float64)[..., None] / 2.0
+    D = np.asarray(diffusivity, dtype=np.float64)[..., None]
     mu_n = _gaussian_phase_roots(n_roots)
-    lam_n = (mu_n / R) ** 2
     B_n = 2.0 * (R / mu_n) ** 2 / (mu_n ** 2 - 1.0)
-
-    phi = 0.0
-    for k in range(len(mu_n)):
-        phi += B_n[k] * mode_integral(G_f64, dt, lam_n[k] * D)
-
-    phi *= 0.5 * gamma ** 2
-    return np.exp(-phi)
+    return np.exp(-0.5 * gamma ** 2 * np.sum(B_n * mode_integral(G, dt, D * (mu_n / R) ** 2), axis=-1))
 
 
 def gaussian_phase_cosine(G, omega, sigma, diameter, diffusivity, n_roots=100, gamma=GAMMA):
@@ -220,16 +217,9 @@ def gaussian_phase_cosine(G, omega, sigma, diameter, diffusivity, n_roots=100, g
 
     Parameters
     ----------
-    G : float
-        The amplitude of the gradient perpendicular to the axis, T/m.
-    omega : float
-        The angular frequency, rad/s.
-    sigma : float
-        The duration of the gradient, s.
-    diameter : float
-        The diameter ``2 R`` of the cylinder, m.
-    diffusivity : float
-        The diffusivity across the cylinder, m^2/s.
+    G, omega, sigma, diameter, diffusivity : array_like
+        The amplitude of the gradient perpendicular to the axis (T/m), its angular frequency (rad/s) and duration (s), the diameter ``2 R``
+        of the cylinder (m) and the diffusivity across it (m^2/s); they broadcast against each other.
     n_roots : int
         The number of roots of ``J_1'`` summed.
     gamma : float
@@ -241,8 +231,8 @@ def gaussian_phase_cosine(G, omega, sigma, diameter, diffusivity, n_roots=100, g
     F_s + s^2/2)``. Source: Stepisnik (1981), Physica B+C 104:350; Ianus A, Siow B, Drobnjak I, Zhang H, Alexander DC
     (2013), J. Magn. Reson. 237:128-136 (the oscillating-gradient Gaussian phase of a cylinder).
     """
+    omega, sigma, diameter, D = (np.asarray(v, dtype=np.float64)[..., None] for v in (omega, sigma, diameter, diffusivity))
     R = diameter / 2.0
-    D = diffusivity
     mu_n = _gaussian_phase_roots(n_roots)
     lam_n = (mu_n / R) ** 2
     B_n = 2.0 * (R / mu_n) ** 2 / (mu_n ** 2 - 1.0)
@@ -262,7 +252,7 @@ def gaussian_phase_cosine(G, omega, sigma, diameter, diffusivity, n_roots=100, g
         + s ** 2 / 2.0
     )
 
-    phi = 0.5 * gamma ** 2 * G ** 2 * np.sum(B_n * I_n)
+    phi = 0.5 * gamma ** 2 * np.asarray(G) ** 2 * np.sum(B_n * I_n, axis=-1)
     return np.exp(-phi)
 
 
@@ -272,10 +262,8 @@ def geometry_factor(diameter, diffusivity, n_roots=100, gamma=GAMMA):
 
     Parameters
     ----------
-    diameter : float
-        The diameter ``2 R`` of the cylinder, m.
-    diffusivity : float
-        The diffusivity across the cylinder, m^2/s.
+    diameter, diffusivity : array_like
+        The diameter ``2 R`` of the cylinder (m) and the diffusivity across it (m^2/s); they broadcast against each other.
     n_roots : int
         The number of roots of ``J_1'`` summed.
     gamma : float
@@ -284,11 +272,11 @@ def geometry_factor(diameter, diffusivity, n_roots=100, gamma=GAMMA):
     The factor multiplies the integrated squared gradient in :func:`gaussian_phase_gamma_lm`; it needs the
     eigenmodes to decay within the waveform's time scale (``alpha_1 T >> 1``).
     """
-    R = diameter / 2.0
+    R = np.asarray(diameter, dtype=np.float64)[..., None] / 2.0
     mu_n = _gaussian_phase_roots(n_roots)
     B_k = 2.0 * (R / mu_n) ** 2 / (mu_n ** 2 - 1.0)
-    alpha_k = (mu_n / R) ** 2 * diffusivity
-    return gamma ** 2 * np.sum(B_k / alpha_k)
+    alpha_k = (mu_n / R) ** 2 * np.asarray(diffusivity)[..., None]
+    return gamma ** 2 * np.sum(B_k / alpha_k, axis=-1)
 
 
 def _real_harmonics_l2(axis):

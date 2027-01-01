@@ -134,3 +134,13 @@ def test_a_small_pore_under_long_steps_and_its_slope():
             assert float(loss(d, G)) == pytest.approx(closed, rel=1e-9, abs=0)
             slope = (float(loss(1.0001 * d, G)) - float(loss(0.9999 * d, G))) / (2e-4 * d)
             assert float(jax.grad(loss)(d, G)) == pytest.approx(slope, rel=1e-5, abs=0)
+
+
+def test_sizes_and_waveforms_broadcast_as_in_numpy():
+    G = 0.05 * np.random.default_rng(6).normal(size=(3, 50))
+    sizes = np.array([[1e-6], [7e-6]])
+    with x64():
+        twin = np.asarray(jcylinder.gaussian_phase_waveform(G, 1e-4, sizes, D, n_roots=20))
+        pair = np.asarray(jcylinder.gaussian_phase(0.1, np.array([0.01, 0.02]), 0.03, sizes, D, n_roots=20))
+    np.testing.assert_allclose(-np.log(twin), -np.log(cylinder.gaussian_phase_waveform(G, 1e-4, sizes, D, n_roots=20)), rtol=1e-9)
+    np.testing.assert_allclose(pair, cylinder.gaussian_phase(0.1, np.array([0.01, 0.02]), 0.03, sizes, D, n_roots=20), rtol=1e-12)

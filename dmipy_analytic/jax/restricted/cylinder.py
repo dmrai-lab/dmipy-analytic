@@ -7,8 +7,7 @@ import jax
 import jax.numpy as jnp
 
 from ...constants import GAMMA
-from ...restricted.cylinder import neumann_roots_table
-from ...restricted.matrix_method import cylinder_neumann_roots
+from ...restricted.cylinder import _gaussian_phase_roots, neumann_roots_table
 from .._gaussian_phase import mode_integral
 from . import plane
 
@@ -68,53 +67,37 @@ def sgp(q, tau, diameter, diffusivity, n_roots=20, n_functions=50):
 
 
 def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GAMMA):
-    """The twin of :func:`dmipy_analytic.restricted.cylinder.gaussian_phase`: the roots run along the first axis and
-    the measurements along the second. Needs ``float64`` (the terms fall as ``alpha^-6``)."""
-    D = diffusivity
+    """The twin of :func:`dmipy_analytic.restricted.cylinder.gaussian_phase`. Needs ``float64`` (the terms fall as ``alpha^-6``)."""
+    delta, Delta, diameter, D = (jnp.asarray(v)[..., None] for v in (delta, Delta, diameter, diffusivity))
     radius = diameter / 2.0
-    roots_jax = jnp.asarray(cylinder_neumann_roots(1, n_roots))
-    alpha = roots_jax / radius
-    alpha2 = alpha ** 2
+    alpha2 = (jnp.asarray(_gaussian_phase_roots(n_roots)) / radius) ** 2
     alpha2D = alpha2 * D
-
-    a2D = alpha2D[:, None]
-    d = jnp.asarray(delta)[None, ...]
-    D_ = jnp.asarray(Delta)[None, ...]
-
     numer = (
-        2.0 * a2D * d - 2.0 +
-        2.0 * jnp.exp(-a2D * d) +
-        2.0 * jnp.exp(-a2D * D_) -
-        jnp.exp(-a2D * (D_ - d)) -
-        jnp.exp(-a2D * (D_ + d))
+        2.0 * alpha2D * delta - 2.0 +
+        2.0 * jnp.exp(-alpha2D * delta) +
+        2.0 * jnp.exp(-alpha2D * Delta) -
+        jnp.exp(-alpha2D * (Delta - delta)) -
+        jnp.exp(-alpha2D * (Delta + delta))
     )
-    denom = D ** 2 * alpha2[:, None] ** 3 * (radius ** 2 * alpha2[:, None] - 1.0)
-    sum_over_roots = jnp.sum(numer / denom, axis=0)
-
-    first_factor = -2.0 * (jnp.asarray(G) * gamma) ** 2
-    return jnp.exp(first_factor * sum_over_roots)
+    denom = D ** 2 * alpha2 ** 3 * (radius ** 2 * alpha2 - 1.0)
+    return jnp.exp(-2.0 * (jnp.asarray(G) * gamma) ** 2 * jnp.sum(numer / denom, axis=-1))
 
 
 def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAMMA):
     """The twin of :func:`dmipy_analytic.restricted.cylinder.gaussian_phase_waveform`: the waveform is held
     over its steps. Needs ``float64``."""
-    G = jnp.asarray(G)
-    R = diameter / 2.0
-    D = diffusivity
-    mu_n = jnp.asarray(cylinder_neumann_roots(1, n_roots))
-    lam_n = (mu_n / R) ** 2
+    R = jnp.asarray(diameter)[..., None] / 2.0
+    D = jnp.asarray(diffusivity)[..., None]
+    mu_n = jnp.asarray(_gaussian_phase_roots(n_roots))
     B_n = 2.0 * (R / mu_n) ** 2 / (mu_n ** 2 - 1.0)
-
-    I_k = jax.vmap(lambda rate: mode_integral(G, dt, rate))(lam_n * D)
-    phi = 0.5 * gamma ** 2 * jnp.sum(B_n * I_k)
-    return jnp.exp(-phi)
+    return jnp.exp(-0.5 * gamma ** 2 * jnp.sum(B_n * mode_integral(jnp.asarray(G), dt, D * (mu_n / R) ** 2), axis=-1))
 
 
 def gaussian_phase_cosine(G, omega, sigma, diameter, diffusivity, n_roots=100, gamma=GAMMA):
     """The twin of :func:`dmipy_analytic.restricted.cylinder.gaussian_phase_cosine`."""
+    omega, sigma, diameter, D = (jnp.asarray(v)[..., None] for v in (omega, sigma, diameter, diffusivity))
     R = diameter / 2.0
-    D = diffusivity
-    mu_n = jnp.asarray(cylinder_neumann_roots(1, n_roots))
+    mu_n = jnp.asarray(_gaussian_phase_roots(n_roots))
     lam_n = (mu_n / R) ** 2
     B_n = 2.0 * (R / mu_n) ** 2 / (mu_n ** 2 - 1.0)
 
@@ -131,17 +114,17 @@ def gaussian_phase_cosine(G, omega, sigma, diameter, diffusivity, n_roots=100, g
         - alpha * F_s
         + s ** 2 / 2.0
     )
-    phi = 0.5 * gamma ** 2 * G ** 2 * jnp.sum(B_n * I_n)
+    phi = 0.5 * gamma ** 2 * jnp.asarray(G) ** 2 * jnp.sum(B_n * I_n, axis=-1)
     return jnp.exp(-phi)
 
 
 def geometry_factor(diameter, diffusivity, n_roots=100, gamma=GAMMA):
     """The twin of :func:`dmipy_analytic.restricted.cylinder.geometry_factor`."""
-    R = diameter / 2.0
-    mu_n = jnp.asarray(cylinder_neumann_roots(1, n_roots))
+    R = jnp.asarray(diameter)[..., None] / 2.0
+    mu_n = jnp.asarray(_gaussian_phase_roots(n_roots))
     B_k = 2.0 * (R / mu_n) ** 2 / (mu_n ** 2 - 1.0)
-    alpha_k = (mu_n / R) ** 2 * diffusivity
-    return gamma ** 2 * jnp.sum(B_k / alpha_k)
+    alpha_k = (mu_n / R) ** 2 * jnp.asarray(diffusivity)[..., None]
+    return gamma ** 2 * jnp.sum(B_k / alpha_k, axis=-1)
 
 
 def _real_harmonics_l2(axis):
