@@ -1,5 +1,5 @@
 """A diffusion operator and a field played in the slow modes alone, each run of equal field one exact step: what
-:class:`dmipy_analytic.bloch_torrey.BlochTorrey1D` does for ``sub_steps="auto"``.
+:class:`dmipy_analytic.bloch_torrey.BlochTorrey1D` and :class:`dmipy_analytic.permeable_shell.PermeableShell` do for ``"auto"``.
 
 On the modes ``U`` of the diffusion operator the magnetisation obeys ``dc/dt = [diag(lam) - W - i gamma G X] c``, ``W`` and ``X`` the relaxation with
 the off-resonance and the position between the modes. Fast modes hold next to nothing: the field feeds them weakly and they decay at once. So
@@ -9,11 +9,15 @@ exponential is entire: one table serves every strength and every waveform."""
 from __future__ import annotations
 
 from math import ceil
+from typing import NamedTuple
 
 import numpy as np
 
 LONGEST_REACH = 40.0
 """The largest phase (rad) across the interval that one table spans; a longer run is made of equal parts."""
+
+ROUNDING = 1e-13
+"""The change of a signal below which it stands still whatever its loss."""
 
 _PADE = (64764752532480000.0, 32382376266240000.0, 7771770303897600.0, 1187353796428800.0, 129060195264000.0, 10559470521600.0,
          670442572800.0, 33522128640.0, 1323241920.0, 40840800.0, 960960.0, 16380.0, 182.0, 1.0)
@@ -52,19 +56,58 @@ def runs(G, cuts):
     return [(a, b - a) for a, b in zip(bounds, bounds[1:], strict=False)]
 
 
-class _Steps:
-    """The steps of one operator on its slowest modes: ``W`` and ``X`` (modes, modes), ``peak`` the largest ``gamma G tau`` (rad/m) of one
-    step, ``kicks`` ``{steps: every gamma G tau a run of that many steps plays}``."""
+def _line(row):
+    """The direction (axes,) all gradients ``row`` (steps, axes) of a waveform lie along, or None where it turns; the first axis without one."""
+    largest = row[np.argmax(np.sum(row ** 2, axis=1))]
+    size = np.linalg.norm(largest)
+    if size == 0:
+        return np.eye(row.shape[1])[0]
+    line = largest / size * (1.0 if largest[np.flatnonzero(largest)[0]] > 0 else -1.0)       # the same for a waveform and its reverse
+    return line if np.abs(row - np.outer(row @ line, line)).max() <= 1e-14 * size else None
 
-    def __init__(self, lam, W, X, tau, peak, half_width, kicks):
-        self.lam, self.X, self.tau, self.peak, self.half_width, self.kicks = lam, X, tau, peak, half_width, kicks
-        self.still = np.diag(lam) - W if np.any(W) else None                # None: without a gradient every mode just decays
+
+def by_direction(rows):
+    """``[(direction, rows)]`` of the waveforms ``rows`` (rows, steps, axes): those of one direction together, for they share their matrices, and
+    each that turns alone, its direction None."""
+    groups: dict = {}
+    for k, row in enumerate(rows):
+        line = _line(row)
+        groups.setdefault(k if line is None else tuple(np.round(line, 12)), (line, []))[1].append(k)
+    return list(groups.values())
+
+
+class Operator(NamedTuple):
+    """What acts on the kept modes: ``lam`` (modes,) their rates (<= 0), ``W`` the relaxation with ``i`` times the off-resonance, and ``turn``
+    what a phase gradient of one rad/m does to them: ``-i`` times the position between them, measured from ``centre`` and nowhere further off
+    than ``half_width``. Where the position joins modes of opposite parity only, the ``odd`` ones held as ``i`` times a real number make
+    ``turn`` real, and the whole calculation with it (:func:`real_turn`)."""
+    lam: np.ndarray
+    W: np.ndarray
+    turn: np.ndarray
+    centre: float
+    half_width: float
+    odd: np.ndarray | None = None
+
+
+def real_turn(X, odd):
+    """``-i X`` on modes of which the ``odd`` (modes, bool) are held as ``i`` times a real number."""
+    return np.where(odd[:, None], -X, X) * (odd[:, None] != odd[None, :])
+
+
+class _Steps:
+    """The steps of one :class:`Operator`. ``peak`` is the largest ``gamma G tau`` (rad/m) of one step, ``kicks``
+    ``{steps: every gamma G tau a run of that many steps plays}``."""
+
+    def __init__(self, operator, tau, peak, kicks):
+        self.lam, self.turn, self.half_width = operator.lam, operator.turn, operator.half_width
+        self.tau, self.peak, self.kicks = tau, peak, kicks
+        self.still = np.diag(operator.lam) - operator.W if np.any(operator.W) else None      # None: without a gradient every mode just decays
         self.made = {}
 
     def _less_one(self, steps, kicks):
         """``exp - 1`` of ``steps`` steps at each of ``kicks`` a step."""
         base = np.diag(self.lam) if self.still is None else self.still
-        return expm1(steps * (self.tau * base - 1j * np.asarray(kicks)[:, None, None] * self.X))
+        return expm1(steps * (self.tau * base + np.asarray(kicks)[:, None, None] * self.turn))
 
     def _make(self, steps):
         """``(parts, kicks, matrices)``: a matrix for every kick these runs play, or ``(parts, None, table)`` where a table takes fewer."""
@@ -100,34 +143,46 @@ class _Steps:
         return c
 
 
-def play(operators, places, rates, start, G, dt, gamma, *, flips, changes, modes):
-    """The symmetrised state ``(states, rows)`` after the waveforms ``G`` (rows, steps; T/m), on the ``modes`` slowest modes of each operator.
+def _conjugate(c, odd):
+    return np.conj(c) if odd is None else np.where(odd[:, None], -c, c)
 
-    ``operators`` is a list of ``(lam, U)``, ``lam`` ascending (the slowest last); operator ``j + 1`` takes over at the start of step
-    ``changes[j]``. ``places`` (states,) are the positions, ``rates`` (states,) the relaxation with ``i`` times the off-resonance, ``start`` the
-    state at the excitation, ``flips`` the steps before which a 180 conjugates it."""
-    centre = 0.5 * (places.min() + places.max())                            # the phase of the centre is a number a row, not a matrix
-    peak = float(np.abs(G).max(initial=0.0)) * gamma * dt
-    half_width = float(np.abs(places - centre).max())
-    kept, bases = {}, [U[:, -modes:] for _, U in operators]
-    played = runs(G, {*flips, *changes})
+
+def play(operators, start, G, dt, gamma, *, flips=frozenset(), changes=(), carry=(), played=None):
+    """The coefficients ``(modes, rows)`` after the waveforms ``G`` (rows, steps; T/m) from ``start`` (modes,).
+
+    The first of ``operators`` acts from the excitation; ``operators[j + 1]`` takes over at the start of step ``changes[j]``, the state carried
+    into its modes by ``carry[j]``. ``flips`` are the steps before which a 180 conjugates the magnetisation; the modes are real. ``played``
+    are the runs ``[(start, length)]`` in units of ``dt``, found in ``G`` where not stated."""
+    played = runs(G, {*flips, *changes}) if played is None else played
     kicks = {n: gamma * dt * np.unique(G[:, [first for first, length in played if length == n]]) for n in {length for _, length in played}}
-
-    def steps_of(j):
-        if j not in kept:
-            U, lam = bases[j], operators[j][0][-modes:]
-            kept[j] = _Steps(lam, U.T @ (rates[:, None] * U), U.T @ ((places - centre)[:, None] * U), dt, peak, half_width, kicks)
-        return kept[j]
-    at = 0
-    c = (bases[0].T @ start).astype(complex)[:, None] * np.ones((1, G.shape[0]))
+    peak = gamma * dt * float(np.abs(G).max(initial=0.0))
+    steps, at = _Steps(operators[0], dt, peak, kicks), 0
+    real = not any(np.iscomplexobj(o.turn) or np.iscomplexobj(o.W) for o in operators)
+    c = np.asarray(start).astype(float if real else complex)[:, None] * np.ones((1, G.shape[0]))
     for first, length in played:
         if first in flips:
-            c = np.conj(c)                                                  # the modes are real
+            c = _conjugate(c, operators[at].odd)
         while at < len(changes) and changes[at] <= first:
-            c = bases[at + 1].T @ (bases[at] @ c)
+            c = carry[at] @ c
             at += 1
+            steps = _Steps(operators[at], dt, peak, kicks)
         kick = gamma * dt * G[:, first]
-        c = steps_of(at)(c, length, kick) * np.exp(-1j * centre * length * kick)
-    if G.shape[1] in flips:
-        c = np.conj(c)
-    return bases[at] @ c
+        c = steps(c, length, kick)
+        if operators[at].centre:                                                # the centre's phase is a number a row, no matrix
+            c = c * np.exp(-1j * operators[at].centre * length * kick)
+    return _conjugate(c, operators[at].odd) if G.shape[1] in flips else c
+
+
+def settle(run, first, most, every, tolerance, rounding):
+    """``run(modes)`` with more modes until its signals stand still: ``run`` gives ``(answer, signals, their loss)``. All ``every`` modes where
+    the slowest ``most`` of them do not suffice and ``every`` is no more than that, else None."""
+    last = (lambda: run(every)[0]) if every <= most else (lambda: None)
+    if 3 * first > 2 * most:
+        return last()
+    modes, before = first, run(first)[1]
+    while (modes := modes * 3 // 2) < min(most, every):
+        answer, now, loss = run(modes)
+        if np.all(np.abs(now - before) <= 4.0 * np.maximum(tolerance * loss, rounding)):      # half as many modes again leave about an eighth of the error
+            return answer
+        before = now
+    return last()

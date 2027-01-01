@@ -127,9 +127,11 @@ def test_modes_a_half_step_extinguishes_are_not_missed(monkeypatch):
 
 def all_modes(model, G):
     """Every mode of the cells in exact steps: what fewer of them are held to."""
-    return _modal_steps.play(list(zip(model.lam, model.U, strict=True)), model.x_state, model.R2_state + 1j * model.omega_state,
-                             model.mass0 / model.sqrt_w, G, DT, GAMMA, flips=set(), changes=[], modes=len(model.x_state)
-                             ) * model.sqrt_w[:, None] / model.mass0.sum()
+    U, x = model.U[0], model.x_state
+    operator = _modal_steps.Operator(model.lam[0], U.T @ ((model.R2_state + 1j * model.omega_state)[:, None] * U), -1j * (U.T @ (x[:, None] * U)),
+                                     0.0, float(np.abs(x).max()))
+    c = _modal_steps.play([operator], U.T @ (model.mass0 / model.sqrt_w), G, DT, GAMMA, flips=set())
+    return (U @ c) * model.sqrt_w[:, None] / model.mass0.sum()
 
 
 def test_a_wide_gap_takes_more_modes_than_it_begins_with():

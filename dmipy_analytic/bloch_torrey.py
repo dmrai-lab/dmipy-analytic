@@ -72,8 +72,6 @@ MODES_TOL = 1e-3 * LOSS_TOL
 measures by refining them."""
 SMALL_GRID = 240
 """Up to this many cells all modes are taken where the slowest do not suffice."""
-ROUNDING = 1e-13
-"""The change of a signal below which it stands still whatever its loss."""
 EXTINCT = 45.0
 """A mode that decays by ``exp(-45) = 3e-20`` within half a step is not carried."""
 WAVES_PER_LENGTH = 4.0
@@ -418,25 +416,25 @@ class BlochTorrey1D:
         if not np.any(G2) and np.ptp(rates) == 0.0:
             return None
         weight, norm = self.sqrt_w, float(np.sum(self.mass0))
+        x = self.x_state
+        centre = 0.5 * (x.min() + x.max())
+        far = float(np.abs(x - centre).max())
 
-        def run(modes, G):
-            m = _modal_steps.play(list(zip(self.lam, self.U, strict=True)), self.x_state, rates, self.mass0 / weight, G, dt, self.gamma,
-                                  flips=flips, changes=changes, modes=modes) * weight[:, None]
-            return m, m.sum(0) / norm
+        def run(modes):
+            U = [whole[:, -modes:] for whole in self.U]
+            operators = [_modal_steps.Operator(lam[-modes:], u.T @ (rates[:, None] * u), -1j * (u.T @ ((x - centre)[:, None] * u)), centre, far)
+                         for lam, u in zip(self.lam, U, strict=True)]
+            carry = [new.T @ old for old, new in zip(U, U[1:], strict=False)]
 
-        most = len(weight) if len(weight) <= SMALL_GRID else len(weight) // 3
-        modes = self._first_modes(G2)
-        if 3 * modes > 2 * most:
-            return run(most, G2)[0] if most == len(weight) else None
-        still = np.abs(run(modes, np.zeros((1, G2.shape[1])))[1])
-        before = run(modes, G2)[1]
-        while (modes := modes * 3 // 2) < most:
-            m, now = run(modes, G2)
-            allowed = np.maximum(MODES_TOL * np.abs(still - np.abs(now)), ROUNDING)
-            if np.all(np.abs(now - before) <= 4.0 * allowed):             # half as many modes again leave about an eighth of the error
-                return m
-            before = now
-        return run(most, G2)[0] if most == len(weight) else None
+            def after(G):
+                c = _modal_steps.play(operators, U[0].T @ (self.mass0 / weight), G, dt, self.gamma, flips=flips, changes=changes, carry=carry)
+                return (U[sum(b < G.shape[1] for b in changes)] @ c) * weight[:, None]
+            m = after(G2)
+            now = m.sum(0) / norm
+            return m, now, np.abs(np.abs(after(np.zeros((1, G2.shape[1]))).sum(0) / norm) - np.abs(now))
+
+        cells = len(weight)
+        return _modal_steps.settle(run, self._first_modes(G2), cells if cells <= SMALL_GRID else cells // 3, cells, MODES_TOL, _modal_steps.ROUNDING)
 
     def _first_modes(self, G2):
         """How many modes to begin with: waves down to a few times the length on which the strongest gradient turns the water."""

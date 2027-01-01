@@ -27,6 +27,7 @@ import numpy as np
 import pytest
 
 from dmipy_analytic.constants import GAMMA
+from dmipy_analytic import permeable_shell
 from dmipy_analytic.permeable_shell import PermeableShell, ShellSpec, pgse_waveform, reference
 
 D = 2e-9
@@ -235,3 +236,57 @@ def test_the_refinement_tables_of_a_permeable_pore_under_a_strong_gradient(geome
     trunc = [PermeableShell(spec, n_harmonics=L, **_grid(20)).signal(g, DT, n_sub=2, start="uniform",
                                                                      refocus=rf).total for L in (8, 10, 12, 14)]
     assert abs(trunc[3] - trunc[2]) < abs(trunc[2] - trunc[1]) < abs(trunc[1] - trunc[0]) or abs(trunc[3] - trunc[2]) < 1e-13
+
+
+# ------------------------------------------------------------------------------------------------ many waveforms, exact steps
+STEPS = np.arange(300)
+TWO_PULSES = np.where((STEPS >= 11) & (STEPS < 58), 1.0, 0.0) + np.where((STEPS >= 203) & (STEPS < 250), 1.0, 0.0)
+WAVE = np.cos(2.0 * np.pi * 3.7 * STEPS / len(STEPS))
+
+
+def _leaky(geometry, **kwargs):
+    grid = dict(n_in=40, n_out=30, n_harmonics=2 if geometry == "slab" else 10)
+    return PermeableShell(ShellSpec(geometry, 3.9e-6, 6.7e-6, 1.1e-9, 2.3e-9, 3.1e-5), **(grid | kwargs))
+
+
+@pytest.mark.parametrize("start", ["uniform", "intra", "extra"])
+@pytest.mark.parametrize("geometry", ["slab", "cylinder", "sphere"])
+def test_a_run_is_one_exact_step_of_the_split(geometry, start, monkeypatch):
+    """Sixteen and thirty-two parts of a step, carried on to none, against one matrix a run; the pulses of 2 and 9 ms turn at a 180."""
+    shell = _leaky(geometry)
+    dt, rf = 4.3e-5, (131,)
+    G = np.outer([0.023, 0.37], TWO_PULSES)
+    monkeypatch.setattr(permeable_shell, "halved", None)                       # the split is not asked
+    got = shell.signal(G, dt, start=start, refocus=rf)
+    for row, g in enumerate(G):
+        coarse, fine = (shell.signal(g, dt, start=start, refocus=rf, n_sub=n) for n in (16, 32))
+        for pool in ("intra", "extra", "total"):
+            want = (4.0 * getattr(fine, pool) - getattr(coarse, pool)) / 3.0
+            assert abs(getattr(got, pool)[row] - want) <= 2e-6 * (1.0 - abs(got.total[row]))
+
+
+@pytest.mark.parametrize("wave, n_sub", [(TWO_PULSES, "auto"), (WAVE, "auto"), (WAVE, 2)], ids=["pulses", "wave", "wave, two parts"])
+def test_rows_of_a_shell_are_its_waveforms_alone(wave, n_sub):
+    shell, strengths = _leaky("sphere"), np.array([0.0, 0.019, 0.31])
+    rows = shell.signal(np.outer(strengths, wave), 4.3e-5, start="intra", n_sub=n_sub, refocus=(77, 131))
+    assert rows.total.shape == rows.intra.shape == rows.extra.shape == (3,)
+    for k, strength in enumerate(strengths):
+        alone = shell.signal(strength * wave, 4.3e-5, start="intra", n_sub=n_sub, refocus=(77, 131))
+        assert isinstance(alone.total, complex)
+        for pool in ("intra", "extra"):
+            assert abs(getattr(rows, pool)[k] - getattr(alone, pool)) <= 1e-6 * (1.0 - abs(alone.total)) + 1e-12
+
+
+def test_a_waveform_of_many_runs_is_split_and_one_of_few_is_not(monkeypatch):
+    shell, played = _leaky("cylinder"), []
+    play = PermeableShell._play
+    monkeypatch.setattr(PermeableShell, "_play", lambda self, g, *a: played.append(len(g)) or play(self, g, *a))
+    shell.signal(np.outer(np.linspace(0.01, 0.3, 50), TWO_PULSES), 4.3e-5, start="uniform")
+    assert played == []
+    shell.signal(np.outer(np.linspace(0.01, 0.3, 50), WAVE), 4.3e-5, start="uniform")
+    assert played and set(played) == {50}                                       # all strengths in one pass
+
+
+def test_a_waveform_of_three_axes_is_refused():
+    with pytest.raises(ValueError, match="one such row a waveform"):
+        _leaky("sphere").signal(np.zeros((2, 5, 3)), 1e-4, start="uniform")

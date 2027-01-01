@@ -8,6 +8,15 @@ the project follows [Semantic Versioning](https://semver.org/).
   stands still; at no gradient nothing is lost, and from some 10 um on the rounding of a thousand steps (1e-10) was taken for a loss that
   does not settle (`split_not_converged`). A change no larger than the same steps round at rest is now rounding. Every other strength was
   right and keeps its value.
+- **`surface.circle_signal` takes many waveforms, diameters and diffusivities in one call**: `diameter` and `diffusivity` broadcast against the
+  leading axes of `g` `(..., n_t, 3)`, and every waveform of a diameter shares its steps, those of a turning gradient too. Thirty diameters under
+  twenty strengths of a cosine of 600 steps: 1.1 s. `PeriodicPore.signal` takes `(n_meas, n_t, 2)`; a waveform of many amplitudes along one
+  direction at order 60 takes 0.24 s for 6.9.
+- **`EllipsoidPore.signal` and `PermeableShell.signal` take many waveforms in one call**, `(n_meas, n_t, 3)` and `(n_meas, n_t)`, and return arrays.
+  Waveforms along one direction of an ellipsoid share every matrix, which are real now: fifty strengths of a cosine of 400 steps take 4 s where one
+  took 5, a pulse pair 0.09 s for 0.3. The shell plays waveforms of up to 64 runs of equal gradient, as pulses are, by one exact step a run, to
+  1e-6 of the loss where the split stopped at 1e-3: fifty strengths in 0.3 s for 5. Its other waveforms are split as before, all strengths in one
+  pass.
 - **`BlochTorrey1D` plays a run of equal gradient as one exact step.** Without a stated number of sub-steps `signal` no longer splits the steps
   of a waveform: on the slowest modes of the same cells a run is one matrix exponential, shared by every strength and waveform of the call,
   and modes are added until the loss stands still to 1e-6 of itself (the split stopped at 1e-3). A pulse pair of 1,000 steps on 800 cells

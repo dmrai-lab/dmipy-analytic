@@ -622,3 +622,82 @@ def test_the_lamellae_are_their_monte_carlo_walk_under_ogse_and_a_turning_gradie
     mean, se = _lamellae_walk(g, BEYOND_DT, r_in, r_out, BEYOND_N, rng, BEYOND_SUB)
     assert 0.05 < E.real < 0.95, name
     assert abs(E.real - mean) <= _beyond_allowance(g, se, 1.0 / r_in), (name, E.real, mean, se)
+
+
+# ------------------------------------------------------------------------------------------------ many signals in one call
+def _many(n=90, dt=1.1e-4):
+    """Pulses, a wave and a turning gradient as played with a 180 at step 41, in the tube's frame and balanced along the axis."""
+    t = (np.arange(n) + 0.5) / n
+    wave = np.cos(2 * np.pi * 2.3 * t)
+    pulses = np.where((t > 0.05) & (t < 0.25), 1.0, 0.0) + np.where((t > 0.6) & (t < 0.8), 1.0, 0.0)
+    turning = np.stack([0.11 * np.cos(9.0 * t), 0.07 * np.sin(7.0 * t), 0 * t], axis=1)
+    return np.stack([0.19 * np.outer(pulses, [0.6, -0.8, 0.0]), 0.33 * np.outer(wave, [0.0, 1.0, 0.0]), turning, 0 * turning]), dt, (41,)
+
+
+def test_every_diameter_under_every_waveform_is_each_alone():
+    from dmipy_analytic.restricted.surface import circle_signal
+
+    g, dt, refocus = _many()
+    diameters, diffusivities = np.array([1.3e-6, 4.7e-6, 9.9e-6]), np.array([0.7e-9, 2.1e-9, 1.3e-9])
+    got = circle_signal(g, dt, diameters[:, None], diffusivities[:, None], refocus=refocus)
+    assert got.shape == (3, 4) and np.ptp(got.real) > 0.05
+    for i, (d, D) in enumerate(zip(diameters, diffusivities, strict=True)):
+        for j, row in enumerate(g):
+            alone = circle_signal(row, dt, d, D, refocus=refocus)
+            assert isinstance(alone, complex) and abs(got[i, j] - alone) < 1e-12
+            whole = PeriodicPore.circle(d, D, n_modes=40)
+            direct = mm._echo(whole.lam, D, whole.B, row[:, :2], dt, refocus=refocus)          # both waves of every order, a complex matrix a run
+            assert abs(alone - direct) < 1e-11
+    assert np.all(np.abs(got[:, 3] - 1.0) < 1e-13)
+
+
+def test_the_axial_factor_follows_its_waveform_and_diffusivity():
+    from dmipy_analytic.restricted.surface import axial_signal, circle_signal
+
+    g, dt, _ = _many()
+    t = (np.arange(g.shape[1]) + 0.5) / g.shape[1]
+    g = g * np.sign(0.455 - t)[:, None]                                                        # the effective waveform
+    along = np.where(t < 0.3, 0.12, 0.0) - np.where(t > 0.7, 0.12, 0.0)
+    g[1, :, 2], g[2, :, 2] = along, 0.4 * along
+    for length in (None, 14e-6):
+        got = circle_signal(g, dt, 3.1e-6, np.array([0.9e-9, 1.7e-9])[:, None], length=length)
+        for i, D in enumerate((0.9e-9, 1.7e-9)):
+            for j, row in enumerate(g):
+                across = circle_signal(row * [1.0, 1.0, 0.0], dt, 3.1e-6, D)
+                assert abs(got[i, j] - across * axial_signal(row[:, 2], dt, D, length=length)) < 1e-12
+
+
+def test_an_outline_takes_many_waveforms_and_its_directions_share_their_steps(monkeypatch):
+    from dmipy_analytic import _modal_steps
+
+    ellipse = np.stack([3.9e-6 * np.cos(np.arange(64) * np.pi / 32), 2.2e-6 * np.sin(np.arange(64) * np.pi / 32)], axis=1)
+    pore = PeriodicPore.polygon(ellipse, 1.9e-9, n_modes=9)
+    g, dt, refocus = _many()
+    g = np.concatenate([g[..., :2], 0.4 * g[1:2, :, :2]])
+    got = pore.signal(g, dt, refocus=refocus)
+    want = [mm._echo(pore.lam, pore.D, pore.B, row, dt, refocus=refocus) for row in g]
+    np.testing.assert_allclose(got, want, rtol=0, atol=1e-12)
+    assert isinstance(pore.signal(g[0], dt, refocus=refocus), complex)
+    made, real = [], _modal_steps.expm1
+    monkeypatch.setattr(_modal_steps, "expm1", lambda A: made.append(len(A)) or real(A))
+    pore.signal(np.linspace(0.01, 0.4, 50)[:, None, None] * g[1], dt, refocus=refocus)
+    assert sum(made) <= 30
+
+
+def test_a_tube_without_a_size_is_refused():
+    from dmipy_analytic.restricted.surface import circle_signal
+
+    with pytest.raises(ValueError, match="^the diameter is positive"):
+        circle_signal(np.zeros((4, 3)), 1e-4, np.array([2e-6, 0.0]), 1e-9)
+    with pytest.raises(ValueError, match="^the gradient is finite"):
+        circle_signal(np.zeros(3), 1e-4, 2e-6, 1e-9)
+
+
+def test_the_order_follows_the_strongest_of_many_waveforms():
+    """A wide tube under a weak waveform and then a strong one: the order of the first would be too low for the second."""
+    from dmipy_analytic.restricted.surface import circle_signal
+
+    g, dt, refocus = _many()
+    pair = np.stack([0.02 * g[1], 5.0 * g[1]])
+    got = circle_signal(pair, dt, 14e-6, 1.1e-9, refocus=refocus)
+    assert abs(got[1] - circle_signal(pair[1], dt, 14e-6, 1.1e-9, refocus=refocus)) < 1e-10 and abs(got[1]) < 0.9

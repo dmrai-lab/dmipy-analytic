@@ -77,6 +77,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .. import _modal_steps
 from .._extras import need
 from ..epg import rf_operator
 from . import _shared_steps
@@ -908,13 +909,24 @@ class PeriodicPore:
 
     def signal(self, g, dt, *, refocus=()):
         """The complex echo for the per-step gradient ``g`` (n_t, 2) in the curve's plane (T/m) at step ``dt``
-        (s): the ordered product of one matrix exponential per run of constant gradient, exact for a
-        piecewise-constant waveform. ``g`` is the effective waveform, or the waveform as played with ``refocus``
+        (s), or the echoes ``(n_meas,)`` for ``(n_meas, n_t, 2)``: every run of constant gradient one exact step, shared by all
+        waveforms along one direction (:mod:`dmipy_analytic._modal_steps`). ``g`` is the effective waveform, or the waveform as played with ``refocus``
         the step indices before which an ideal 180 conjugates the magnetisation (see :meth:`MatrixPore.signal`)."""
         g = np.asarray(g, np.float64)
-        if g.ndim != 2 or g.shape[1] != 2:
-            raise ValueError(f"the gradient in the curve's plane is (n_t, 2), not an array of shape {g.shape}")
-        return _echo(self.lam, self.D, self.B, g, dt, refocus=refocus)
+        if g.ndim not in (2, 3) or g.shape[-1] != 2:
+            raise ValueError(f"the gradient in the curve's plane is (n_t, 2) or (n_meas, n_t, 2), not an array of shape {g.shape}")
+        rows = g.reshape(-1, *g.shape[-2:])
+        flips = set(_refocus_steps(refocus, rows.shape[1]))
+        echoes = np.empty(len(rows), complex)
+        uniform = np.eye(len(self.lam))[0]
+        for line, members in _modal_steps.by_direction(rows):
+            if line is None:
+                echoes[members] = _echo(self.lam, self.D, self.B, rows[members[0]], dt, refocus=refocus)
+            else:
+                across = np.tensordot(line, self.B, 1)
+                operator = _modal_steps.Operator(-self.D * self.lam, np.zeros(0), -1j * across, 0.0, float(np.linalg.norm(across, 2)))
+                echoes[members] = _modal_steps.play([operator], uniform, rows[members] @ line, float(dt), GAMMA, flips=flips)[0]
+        return complex(echoes[0]) if g.ndim == 2 else echoes
 
 
 def _free_axial_signal(eff, dt, diffusivity):
