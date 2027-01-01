@@ -8,6 +8,12 @@ the project follows [Semantic Versioning](https://semver.org/).
   stands still; at no gradient nothing is lost, and from some 10 um on the rounding of a thousand steps (1e-10) was taken for a loss that
   does not settle (`split_not_converged`). A change no larger than the same steps round at rest is now rounding. Every other strength was
   right and keeps its value.
+- **`BlochTorrey1D` plays a run of equal gradient as one exact step.** Without a stated number of sub-steps `signal` no longer splits the steps
+  of a waveform: on the slowest modes of the same cells a run is one matrix exponential, shared by every strength and waveform of the call,
+  and modes are added until the loss stands still to 1e-6 of itself (the split stopped at 1e-3). A pulse pair of 1,000 steps on 800 cells
+  takes 5 ms for 2.5 s, a cosine 0.06 s for 11 s. Losses down to 1e-10 keep their digits, and pores the split refused as `step_too_long` are
+  answered. A stated `sub_steps` is played as before, without the modes that half a step extinguishes: five to fifteen times faster in
+  layers of some micrometres. `settled_parts` and the JAX twin split as before.
 - **The Gaussian-phase formulas of cylinder and sphere take a whole curve at once.** Sizes, diffusivities and waveforms broadcast, in
   `gaussian_phase_waveform`, `gaussian_phase`, `gaussian_phase_cosine` and `geometry_factor` and their JAX twins: `(..., n_t)` waveforms across
   a cylinder, `(..., n_t, c)` in a sphere, `sizes[:, None]` for every size under each. The steps are passed once for every root, size and

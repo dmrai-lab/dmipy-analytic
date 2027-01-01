@@ -70,9 +70,11 @@ def test_a_stated_number_is_played_as_stated_where_it_serves():
 
 
 def test_beyond_the_most_parts_it_refuses():
+    """What the split refuses the exact steps answer: with the loss of the matrix method."""
     plates = BlochTorrey1D([0.0, 0.05e-6], D, n_cells=20)
     with pytest.raises(ValueError, match="^step_too_long: the loss does not stand still"):
-        plates.signal(PULSES[::4], 4 * DT)
+        plates.settled_parts(PULSES[::4], 4 * DT)
+    assert 1.0 - abs(plates.signal(PULSES[::4], 4 * DT)) == pytest.approx(_plates(0.05e-6, PULSES[::4], 4 * DT), rel=5e-3)
 
 
 @pytest.mark.parametrize("parts", [1, 4, 64])
@@ -156,7 +158,7 @@ def test_the_loss_is_judged_against_the_water_without_fields(monkeypatch):
     played = []
     play = BlochTorrey1D._play
     monkeypatch.setattr(BlochTorrey1D, "_play", lambda self, *a, **k: (played.append((a[3], k.get("still", False))), play(self, *a, **k))[1])
-    BlochTorrey1D([0.0, 3e-6], D, wall_relaxivity=1e-5, n_cells=40).signal(PULSES, DT)
+    BlochTorrey1D([0.0, 3e-6], D, wall_relaxivity=1e-5, n_cells=40).settled_parts(PULSES, DT)
     assert played == [(1, True), (4, False), (8, False)]
 
 

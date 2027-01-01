@@ -1,6 +1,7 @@
 __init__.py
 _extras.py
 _gaussian_phase.py
+_modal_steps.py
 _nested_radial.py
 _strang.py
 bloch_torrey.py
