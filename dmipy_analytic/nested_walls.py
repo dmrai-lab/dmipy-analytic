@@ -371,7 +371,7 @@ class NestedWalls:
                             if waveform.vectors[segment].any():
                                 state = propagator @ state
                             else:
-                                state = PermeableShell._apply(propagator, state)
+                                state = PermeableShell._apply(propagator, state[..., None])[..., 0]
                     else:
                         for _ in range(steps):
                             state = expm_multiply(operator, state)

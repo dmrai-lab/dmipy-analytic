@@ -59,11 +59,15 @@ PGSE signal for diffusion confined to a cylindrical surface using a spectral Lap
 (1997), J. Magn. Reson. 129:74-84, and Barzykin AV (1999), J. Magn. Reson. 139:342-353. The forms need scipy (the
 ``special`` extra), imported inside them.
 """
+from functools import lru_cache
+
 import numpy as np
 
+from .. import _modal_steps
 from .._extras import need
 from ..constants import GAMMA
-from .matrix_method import ECHO_RTOL, MatrixPore, PeriodicPore, _echo, _free_axial_signal, _refocus_steps
+from . import _shared_steps
+from .matrix_method import ECHO_RTOL, MatrixPore, PeriodicPore, _echo, _free_axial_signal, _nodes, _refocus_steps
 
 __all__ = ["circle_signal", "outline_signal", "axial_signal", "circle_order", "pgse_waveform",
            "TRUNCATION_TOLERANCE", "ECHO_RTOL"]
@@ -78,6 +82,26 @@ def _tube_waveform(g):
         raise ValueError(f"the gradient is finite and (n_t, 3) in the tube's frame (T/m), not an array of shape "
                          f"{g.shape}")
     return g
+
+
+def _tube_waveforms(g):
+    """The waveforms ``(rows, n_t, 3)`` of an array ``(..., n_t, 3)``."""
+    if g.ndim < 2 or g.shape[-1] != 3 or 0 in g.shape or not np.all(np.isfinite(g)):
+        raise ValueError(f"the gradient is finite and (n_t, 3) or (..., n_t, 3) in the tube's frame (T/m), not an array of shape {g.shape}")
+    return g.reshape(-1, *g.shape[-2:])
+
+
+def _effective_sign(refocus, n_t):
+    """The sign each step of a waveform as played has in the effective one."""
+    turned = np.zeros(n_t + 1, int)
+    turned[list(_refocus_steps(refocus, n_t))] = 1
+    return (-1.0) ** np.cumsum(turned)[:n_t]
+
+
+def _strongest(rows, of):
+    """The row among ``of`` with the most gradient across the axis: the order of the modes follows it."""
+    of = np.unique(of)
+    return of[np.argmax(np.hypot(rows[of, :, 0], rows[of, :, 1]).sum(axis=1))]
 
 
 def circle_order(g, dt, diameter, *, tolerance=TRUNCATION_TOLERANCE):
@@ -157,6 +181,31 @@ def axial_signal(g_z, dt, diffusivity, *, length=None, refocus=(), axial_modes=N
     return _free_axial_signal(eff, dt, diffusivity)
 
 
+@lru_cache(maxsize=32)
+def _ring(order):
+    """``(lam, B)`` of the unit circle on ``1, sqrt2 cos(k phi)``, ``k <= order``: the cylinder of :mod:`._shared_steps` with one mode an order."""
+    join = np.full(order, 0.5)
+    join[0] = np.sqrt(0.5)
+    return np.arange(order + 1.0) ** 2, np.diag(join, 1) + np.diag(join, -1)
+
+
+def _circle_echoes(g, dt, diameter, diffusivity, order):
+    """The echoes across tubes of one diameter under the effective waveforms ``g`` (rows, n_t, 2)."""
+    lam, B = _ring(max(order, 1))
+    radius, out = 0.5 * diameter, np.empty(len(g))
+    size, turning = np.zeros((*g.shape[:2], 1)), np.zeros(len(g), bool)
+    for line, members in _modal_steps.by_direction(g):
+        if line is None:
+            turning[members] = True
+        else:
+            size[members, :, 0] = g[members] @ line                            # a circle is the same from every side
+    for rows, waves in ((~turning, size), (turning, g)):
+        if rows.any():
+            out[rows] = _shared_steps.echoes("cylinder", (max(order, 1), 1), lam, B, diffusivity / radius ** 2, GAMMA * radius,
+                                             np.moveaxis(waves[rows], 0, 1), dt, _nodes)
+    return out
+
+
 def _tube(pore, g, dt, diffusivity, length, refocus, axial_modes):
     return pore.signal(g[:, :2], dt, refocus=refocus) * axial_signal(
         g[:, 2], dt, diffusivity, length=length, refocus=refocus, axial_modes=axial_modes)
@@ -166,16 +215,19 @@ def circle_signal(g, dt, diameter, diffusivity, *, length=None, refocus=(), n_mo
     """The complex echo of water on the surface of a straight circular tube of diameter ``diameter``, for any
     piecewise-constant gradient waveform: ``E_perp E_par``, the matrix method across the axis times the axial factor.
 
+    Many signals in one call share what they can: ``diameter`` and ``diffusivity`` broadcast against the leading axes of ``g``, so
+    ``g`` ``(n_meas, n_t, 3)`` with ``diameters[:, None]`` gives every diameter under every waveform, ``(n_diameters, n_meas)``.
+
     Parameters
     ----------
-    g : array_like, shape (n_t, 3)
+    g : array_like, shape (..., n_t, 3)
         The gradient per step in the tube's frame, T/m: ``x``, ``y`` across the axis, ``z`` along it; the effective
         waveform, or the waveform as played with ``refocus``.
     dt : float
         The step, s.
-    diameter : float
+    diameter : float or array_like
         The diameter of the tube, m (the circle is centred on the axis).
-    diffusivity : float
+    diffusivity : float or array_like
         The diffusivity on the surface, m^2/s.
     length : float or None
         The length of a tube capped by reflecting ends, m; ``None`` for an infinite tube (:func:`axial_signal`).
@@ -193,11 +245,23 @@ def circle_signal(g, dt, diameter, diffusivity, *, length=None, refocus=(), n_mo
     needs scipy (the ``special`` extra). Source: Canales-Rodriguez et al. (2026), Phys. Med. Biol. 71:215006
     (Eqs. 15, 17, 34-37 for the rectangular PGSE).
     """
-    g = _tube_waveform(g)
-    if n_modes is None:
-        n_modes = circle_order(g, dt, diameter)
-    pore = PeriodicPore.circle(diameter, diffusivity, n_modes=n_modes)
-    return _tube(pore, g, dt, diffusivity, length, refocus, axial_modes)
+    g = np.asarray(g, np.float64)
+    lead = g.shape[:-2]
+    rows = _tube_waveforms(g)
+    shape = np.broadcast_shapes(lead, np.shape(diameter), np.shape(diffusivity))
+    row, diameters, diffusivities = (np.broadcast_to(a, shape).ravel() for a in
+                                     (np.arange(len(rows)).reshape(lead), np.asarray(diameter, float), np.asarray(diffusivity, float)))
+    effective = rows[..., :2] * _effective_sign(refocus, rows.shape[1])[:, None]
+    along = {(k, D): axial_signal(rows[k, :, 2], dt, D, length=length, refocus=refocus, axial_modes=axial_modes)
+             for k, D in set(zip(row.tolist(), diffusivities.tolist(), strict=True))}
+    out = np.array([along[key] for key in zip(row.tolist(), diffusivities.tolist(), strict=True)], complex)
+    for d, D in sorted(set(zip(diameters.tolist(), diffusivities.tolist(), strict=True))):
+        if not (np.isfinite(d) and d > 0 and np.isfinite(D) and D >= 0):
+            raise ValueError(f"the diameter is positive and the diffusivity not negative, both finite; not {d!r} m and {D!r} m^2/s")
+        these = np.flatnonzero((diameters == d) & (diffusivities == D))
+        order = int(n_modes) if n_modes is not None else circle_order(rows[_strongest(rows, row[these])], dt, d)
+        out[these] *= _circle_echoes(effective[row[these]], float(dt), d, D, order)
+    return out.reshape(shape) if shape else complex(out[0])
 
 
 def outline_signal(g, dt, outline, diffusivity, *, n_modes, length=None, refocus=(), axial_modes=None):

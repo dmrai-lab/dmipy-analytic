@@ -134,8 +134,8 @@ def test_the_forecast_turns_the_field_at_a_180(solver):
         one, fine = (abs(s._play(g[None], DT, flips, m).sum() / 3e-6) for m in (1, 512))
     else:
         s = PermeableShell(ShellSpec("sphere", 1e-6, 2e-6, D, D, np.inf), n_in=40, n_out=40, n_harmonics=6)
-        lam, field = s._field(g, flips)
-        one, fine = (abs(s._play(g, DT, flips, "uniform", m).total) for m in (1, 256))
+        lam, field = s._field(g[None], flips)
+        one, fine = (abs(s._play(g[None], DT, flips, "uniform", m).sum()) for m in (1, 256))
     turned = _strang.loss_ratio(lam, field, DT, 1)[0] - 1.0
     straight = _strang.loss_ratio(lam, np.abs(field) * np.sign(field[:, :, :1]), DT, 1)[0] - 1.0
     assert turned == pytest.approx(np.log(one) / np.log(fine) - 1.0, rel=0.03)

@@ -29,6 +29,7 @@ from functools import lru_cache
 import numpy as np
 from numpy.polynomial import legendre
 
+from .. import _modal_steps
 from .._extras import need
 from ..constants import GAMMA
 
@@ -45,17 +46,17 @@ class DegreeNotSettled(RuntimeError):
 @dataclass(frozen=True)
 class EllipsoidSignal:
     """The signal ``value`` (complex, one without a gradient), the ``degree`` of the polynomials it was read at, and the
-    ``change`` from the degree before it."""
+    ``change`` from the degree before it: numbers, or arrays ``(n_meas,)`` for many waveforms."""
 
-    value: complex
-    degree: int
-    change: float
+    value: complex | np.ndarray
+    degree: int | np.ndarray
+    change: float | np.ndarray
 
 
 @lru_cache(maxsize=None)
 def _unit_ball(degree):
-    """``(stiffness, place, start)`` on the unit ball in an orthonormal basis of the polynomials up to ``degree``:
-    ``<d_c v, d_c m>`` and ``<v, u_c m>`` for each axis ``c``, and the even density."""
+    """``(stiffness, place, start, odd)`` on the unit ball in an orthonormal basis of the polynomials up to ``degree``:
+    ``<d_c v, d_c m>`` and ``<v, u_c m>`` for each axis ``c``, the even density, and which polynomials change sign through the centre."""
     roots_jacobi = need("scipy.special").roots_jacobi
     n_nodes = degree + 2                                              # Gauss: exact to degree 2 n_nodes - 1
     r, weight_r = roots_jacobi(n_nodes, 0, 2)
@@ -86,7 +87,7 @@ def _unit_ball(degree):
         gradient = np.linalg.solve(triangle.T, products(axis).T)
         stiffness.append(gradient @ gradient.T)
     place = [basis.T @ (p[:, None] * basis) for p in points]
-    return stiffness, place, (basis.T @ root) / np.linalg.norm(root)
+    return stiffness, place, (basis.T @ root) / np.linalg.norm(root), powers.sum(1) % 2 == 1
 
 
 def _positive(name, value):
@@ -112,33 +113,75 @@ class EllipsoidPore:
             raise ValueError("half_axes must be three positive finite lengths in m")
         self.half_axes, self.D = axes, _positive("D", D)
 
-    def _at(self, degree, pieces):
-        expm = need("scipy.linalg").expm
+        self._kept = {}
+
+    def _basis(self, degree):
+        """``(rates, turn, start, odd)`` at a degree: the modes of this pore's diffusion, even and odd under the inversion through the centre apart,
+        and what a gradient along each axis does to them (:func:`dmipy_analytic._modal_steps.real_turn`)."""
+        if degree not in self._kept:
+            stiffness, place, start, odd = _unit_ball(degree)
+            diffusion = sum(self.D / a**2 * k for a, k in zip(self.half_axes, stiffness))
+            rates, modes = np.empty(len(start)), np.zeros_like(diffusion)
+            for part in (np.flatnonzero(~odd), np.flatnonzero(odd)):
+                rates[part], modes[np.ix_(part, part)] = np.linalg.eigh(diffusion[np.ix_(part, part)])
+            turn = np.stack([_modal_steps.real_turn(a * (modes.T @ x @ modes), odd) for a, x in zip(self.half_axes, place)])
+            self._kept[degree] = rates, turn, modes.T @ start, odd
+        return self._kept[degree]
+
+    def _along(self, degree, direction, amplitudes, pieces):
+        """The signals of waveforms along one ``direction``: ``amplitudes`` (rows, pieces; T/m), ``pieces`` their durations (s)."""
+        rates, turn, start, odd = self._basis(degree)
+        operator = _modal_steps.Operator(-rates, np.zeros(0), np.tensordot(direction, turn, 1), 0.0,
+                                         float(np.linalg.norm(direction * self.half_axes)), odd)
+        return start @ _modal_steps.play([operator], start, amplitudes, 1.0, GAMMA, played=list(enumerate(pieces)))
+
+    def _turning(self, degree, vectors, pieces):
+        """The signal of one waveform whose direction changes: ``vectors`` (pieces, 3; T/m)."""
         expm_multiply = need("scipy.sparse.linalg").expm_multiply
-        stiffness, place, start = _unit_ball(degree)
-        rates, turn = np.linalg.eigh(sum(self.D / a**2 * k for a, k in zip(self.half_axes, stiffness)))
-        position = [a * (turn.T @ x @ turn) for a, x in zip(self.half_axes, place)]
-        start = turn.T @ start
-        state = start.astype(complex)
-        for duration, vector in pieces:
+        rates, turn, start, _ = self._basis(degree)
+        state, made = start, {}
+        for duration, vector in zip(pieces, vectors, strict=True):
             if not vector.any():
                 state = np.exp(-rates * duration) * state
                 continue
-            generator = -1j * GAMMA * duration * sum(g * x for g, x in zip(vector, position))
+            generator = GAMMA * duration * np.tensordot(vector, turn, 1)
             generator[np.diag_indices_from(generator)] -= rates * duration
             # one long step of a large basis: the matrix exponential is cheaper than its action on the state
-            stiff = rates[-1] * duration > 2 * len(rates)
-            state = expm(generator) @ state if stiff else expm_multiply(generator, state)
-        return complex(start @ state)
+            if rates.max() * duration > 2 * len(rates):
+                key = (duration, *vector)
+                if key not in made:
+                    made[key] = _modal_steps.expm1(generator[None])[0]
+                state = state + made[key] @ state
+            else:
+                state = expm_multiply(generator, state)
+        return start @ state
+
+    def _settled(self, read, rows, tolerance):
+        """``(values, degrees, changes)`` of ``read(degree)``, ``rows`` signals, at the degree where each has stood still twice."""
+        previous = read(DEGREES[0])
+        settled, done = np.zeros(rows, int), np.zeros(rows, bool)
+        values, degrees, changes = np.zeros(rows), np.zeros(rows, int), np.full(rows, np.inf)
+        for degree in DEGREES[1:]:
+            now = read(degree)
+            change = np.abs(now - previous)
+            settled = np.where(change <= tolerance, settled + 1, 0)
+            values, degrees, changes = (np.where(done, old, new) for old, new in ((values, now), (degrees, degree), (changes, change)))
+            done |= settled == 2
+            if done.all():
+                return values, degrees, changes
+            previous = now
+        raise DegreeNotSettled(f"the signal still moved by {changes[~done].max():.3g} at degree {DEGREES[-1]} (tolerance {tolerance:.3g}): "
+                               "the phase turns too often across this pore for these polynomials")
 
     def signal(self, g, dt, *, tolerance=1e-5):
         """The signal at the end of a waveform, as :class:`EllipsoidSignal`.
 
         Parameters
         ----------
-        g : array_like, shape (n_t, 3)
+        g : array_like, shape (n_t, 3) or (n_meas, n_t, 3)
             The effective gradient, T/m, along the ellipsoid's own axes, constant over each step (the sign of each lobe
-            after a refocusing pulse folded in). For a turned pore turn the gradient instead.
+            after a refocusing pulse folded in). For a turned pore turn the gradient instead. Many waveforms in one call share what they
+            can: those along one direction share every matrix, whatever their strengths.
         dt : float or array_like, shape (n_t,)
             The duration of every step, or of each, s. Equal steps in a row are played as one.
         tolerance : float
@@ -151,23 +194,21 @@ class EllipsoidPore:
             When the last degree of :data:`DEGREES` still moves the signal by more than ``tolerance``.
         """
         g = np.asarray(g, float)
-        if g.ndim != 2 or g.shape[1] != 3 or len(g) == 0 or not np.isfinite(g).all():
-            raise ValueError("g must be a finite array of shape (n_t, 3) with at least one step")
+        if g.ndim not in (2, 3) or g.shape[-1] != 3 or 0 in g.shape or not np.isfinite(g).all():
+            raise ValueError("g must be a finite array of shape (n_t, 3), or (n_meas, n_t, 3), with at least one step")
         steps = np.asarray(dt, float)
-        if steps.shape not in ((), (len(g),)) or not np.isfinite(steps).all() or np.any(steps <= 0):
+        if steps.shape not in ((), g.shape[-2:-1]) or not np.isfinite(steps).all() or np.any(steps <= 0):
             raise ValueError("dt must be one positive finite duration in s, or one for each step of g")
         tolerance = _positive("tolerance", tolerance)
-        steps = np.broadcast_to(steps, len(g))
-        first = np.flatnonzero(np.r_[True, np.any(g[1:] != g[:-1], axis=1)])
-        pieces = list(zip(np.add.reduceat(steps, first), g[first]))
-        previous = self._at(DEGREES[0], pieces)
-        settled, change = 0, np.inf
-        for degree in DEGREES[1:]:
-            value = self._at(degree, pieces)
-            change = abs(value - previous)
-            settled = settled + 1 if change <= tolerance else 0
-            if settled == 2:
-                return EllipsoidSignal(value, degree, change)
-            previous = value
-        raise DegreeNotSettled(f"the signal still moved by {change:.3g} at degree {DEGREES[-1]} (tolerance {tolerance:.3g}): the "
-                               "phase turns too often across this pore for these polynomials")
+        rows = g.reshape(-1, *g.shape[-2:])
+        first = np.array([k for k, _ in _modal_steps.runs(np.moveaxis(rows, 2, 1).reshape(-1, rows.shape[1]), ())])
+        pieces = (steps * np.diff(np.r_[first, rows.shape[1]]) if steps.ndim == 0 else np.add.reduceat(steps, first)).tolist()
+        rows = rows[:, first]
+        value, degree, change = np.zeros(len(rows)), np.zeros(len(rows), int), np.zeros(len(rows))
+        for line, members in _modal_steps.by_direction(rows):
+            def read(n, line=line, mine=rows[members]):
+                return np.array([self._turning(n, mine[0], pieces)]) if line is None else self._along(n, line, mine @ line, pieces)
+            value[members], degree[members], change[members] = self._settled(read, len(members), tolerance)
+        if g.ndim == 2:
+            return EllipsoidSignal(complex(value[0]), int(degree[0]), float(change[0]))
+        return EllipsoidSignal(value.astype(complex), degree, change)

@@ -6,8 +6,9 @@ import pytest
 
 pytest.importorskip("scipy.special")
 
+from dmipy_analytic import _modal_steps
 from dmipy_analytic.constants import GAMMA
-from dmipy_analytic.restricted.ellipsoid import DegreeNotSettled, EllipsoidPore
+from dmipy_analytic.restricted.ellipsoid import DegreeNotSettled, EllipsoidPore, _unit_ball
 from dmipy_analytic.restricted.matrix_method import MatrixPore
 
 D = 2e-9
@@ -107,6 +108,89 @@ def test_what_does_not_settle_and_wrong_input_are_refused_by_name(monkeypatch):
 def test_one_small_change_is_not_enough_to_settle(monkeypatch):
     """Two degrees can agree by chance while the signal still moves: two small changes in a row are asked for."""
     values = iter([.9, .5, .5, .3, .3, .3])
-    monkeypatch.setattr(EllipsoidPore, "_at", lambda self, degree, pieces: next(values))
+    monkeypatch.setattr(EllipsoidPore, "_along", lambda self, degree, *waveform: np.array([next(values)]))
     result = EllipsoidPore([1e-6] * 3, D).signal([(1, 0, 0)], .001)
     assert (result.value, result.degree) == (.3, 14)
+
+
+def _curve(n=67, turns=1.7):
+    return np.cos(2 * np.pi * turns * (np.arange(n) + .5) / n)
+
+
+def test_waveforms_of_one_call_are_the_waveforms_alone():
+    """Strengths along two directions, one played backwards in sign, one without a gradient and one that turns."""
+    pore = EllipsoidPore([2.7e-6, 4.3e-6, 7.9e-6], D)
+    one, other = np.array([.48, -.6, .64]), np.array([0., .8, .6])
+    wave, dt = _curve(), 2.3e-4
+    turning = np.stack([.11 * wave, 0 * wave, .07 * _curve(turns=.6)], axis=1)
+    g = np.stack([.19 * np.outer(wave, one), .031 * np.outer(wave, other), -.19 * np.outer(wave, one), 0 * turning, turning,
+                  .29 * np.outer(wave, one)])
+    got = pore.signal(g, dt)
+    assert got.value.shape == got.degree.shape == got.change.shape == (6,)
+    for k, row in enumerate(g):
+        alone = pore.signal(row, dt)
+        assert isinstance(alone.value, complex) and isinstance(alone.degree, int)
+        assert got.value[k] == pytest.approx(alone.value, rel=0, abs=1e-12)
+        assert got.degree[k] == alone.degree and got.change[k] <= 1e-5
+    assert abs(got.value[3] - 1.) < 1e-13 and abs(got.value[0] - got.value[2]) < 1e-12 and got.value[5].real < got.value[0].real < .99
+
+
+def test_every_step_is_the_whole_exponential():
+    """The real steps, shared by a table or not, against the complex exponential of the same polynomials, step by step."""
+    from scipy.linalg import expm
+
+    pore = EllipsoidPore([2.7e-6, 4.3e-6, 7.9e-6], D)
+    u, wave = np.array([.48, -.6, .64]), _curve()
+    stiffness, place, start, odd = _unit_ball(6)
+    diffusion = sum(D / a**2 * k for a, k in zip(pore.half_axes, stiffness))
+    position = sum(c * a * x for c, a, x in zip(u, pore.half_axes, place))
+    strong = 1900. * _curve(turns=2.)                                                                 # 6 rad within a step of 2 us
+    for amplitudes, dt in ((.19 * wave, 2.3e-4), (.23 * np.sign(wave), 2.3e-4), (strong, 2e-6)):
+        state = start.astype(complex)
+        for g in amplitudes:
+            state = expm(-dt * (diffusion + 1j * GAMMA * g * position)) @ state
+        got = pore._along(6, u, amplitudes[None], [dt] * len(wave))[0]
+        assert abs(got) > .05
+        assert got == pytest.approx((start @ state).real, rel=0, abs=1e-12)
+        turned = pore._turning(6, np.outer(amplitudes, u), [dt] * len(wave))
+        assert turned == pytest.approx(got, rel=0, abs=1e-11)
+    assert odd.sum() == 3 + 10 + 21 and abs(position[np.ix_(odd, odd)]).max() < 1e-12 * abs(position).max()      # degrees 1, 3 and 5
+
+
+def test_strengths_along_one_direction_share_their_exponentials(monkeypatch):
+    made, real = [], _modal_steps.expm1
+    monkeypatch.setattr(_modal_steps, "expm1", lambda A: made.append(A.shape) or real(A))
+    pore, u = EllipsoidPore([3e-6, 3e-6, 5e-6], D), np.array([.6, 0., .8])
+    counts = []
+    for strengths in ([.3], np.linspace(.006, .3, 50)):
+        made.clear()
+        pore.signal(np.array(strengths)[:, None, None] * np.outer(_curve(), u), 2.3e-4)
+        counts.append(list(made))
+    assert counts[0] == counts[1] and all(shape[0] <= 24 for shape in counts[0])
+
+
+def test_a_gradient_that_turns_a_little_is_not_read_as_one_that_does_not():
+    """The second pulse lies 60 degrees from the first. Along the line of the stronger alone the signal would be another."""
+    pore, first, second = EllipsoidPore([2.7e-6, 4.3e-6, 7.9e-6], D), np.array([.3, 0., 0.]), np.array([.14, .2425, 0.])
+    g, dt = np.stack([first, 0 * first, -first, second, 0 * first, -second]), [2e-3, 3e-3, 2e-3, 2e-3, 3e-3, 2e-3]
+    both = pore.signal(g, dt).value.real
+    flat = pore.signal(np.outer(g @ [1., 0., 0.], [1., 0., 0.]), dt).value.real
+    assert flat - both > 1e-2
+    for degree in (8, 10):
+        assert pore._turning(degree, g, dt) == pytest.approx(both, rel=0, abs=1e-5)
+
+
+def test_steps_of_unequal_length_are_as_long_as_they_say():
+    """Steps in a row that hold one gradient are one run of the sum of their lengths."""
+    pore, u = EllipsoidPore([2.7e-6, 4.3e-6, 7.9e-6], D), np.array([.48, -.6, .64])
+    cut = pore.signal(np.outer([.3, .3, 0., -.3, -.3, -.3], u), [1.3e-3, .4e-3, 5e-3, .2e-3, .9e-3, .6e-3]).value
+    whole = pore.signal(np.outer([.3, 0., -.3], u), [1.7e-3, 5e-3, 1.7e-3]).value
+    assert cut == pytest.approx(whole, rel=0, abs=1e-13) and cut.real < .95
+
+
+def test_a_signal_is_read_at_the_degree_where_it_stood_still(monkeypatch):
+    """A weak waveform asked beside a strong one settles first, and keeps its own degree, value and change."""
+    weak, strong = iter([.9, .5, .5, .5, .8, .8]), iter([.9, .5, .4, .3, .3, .3])
+    monkeypatch.setattr(EllipsoidPore, "_along", lambda self, degree, *waveform: np.array([next(weak), next(strong)]))
+    got = EllipsoidPore([1e-6] * 3, D).signal([[(1, 0, 0)], [(2, 0, 0)]], .001)
+    assert got.value.tolist() == [.5, .3] and got.degree.tolist() == [10, 14] and got.change.tolist() == [0., 0.]

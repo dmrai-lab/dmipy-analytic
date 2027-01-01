@@ -57,13 +57,18 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ._strang import check_parts, halved, keep_water, parts_needed
+from . import _modal_steps
+from ._strang import LOSS_TOL, check_parts, halved, keep_water, parts_needed
 from .constants import GAMMA
 
 __all__ = ["ShellSpec", "PermeableShell", "ShellSignal", "Reference", "reference", "pgse_waveform"]
 
 _DIM = {"slab": 1, "cylinder": 2, "sphere": 3}
 _STARTS = ("uniform", "intra", "extra")
+MOST_RUNS = 64
+"""The runs of equal gradient up to which a waveform is played by exact steps."""
+MOST_MODES = 420
+"""The modes beyond which the exact steps leave a waveform to the split."""
 
 
 def pgse_waveform(G, delta, Delta, dt):
@@ -107,9 +112,10 @@ class ShellSpec:
 
 @dataclass(frozen=True)
 class ShellSignal:
-    """The complex signals of the pools and of their sum, each normalised to the magnetisation at the excitation."""
-    intra: complex
-    extra: complex
+    """The complex signals of the pools and of their sum, each normalised to the magnetisation at the excitation: numbers, or arrays
+    ``(n_meas,)`` for many waveforms."""
+    intra: complex | np.ndarray
+    extra: complex | np.ndarray
 
     @property
     def total(self):
@@ -240,21 +246,25 @@ class PermeableShell:
 
     @staticmethod
     def _apply(E, y):
-        """``E y`` per harmonic for the complex ``y`` of shape ``(L, n)``."""
-        z = np.matmul(E, np.stack([y.real, y.imag], axis=-1))
-        return z[..., 0] + 1j * z[..., 1]
+        """``E y`` per harmonic for the complex ``y`` of shape ``(..., n, rows)``."""
+        rows = y.shape[-1]
+        z = np.matmul(E, np.concatenate([y.real, y.imag], axis=-1))
+        return z[..., :rows] + 1j * z[..., rows:]
 
     def signal(self, g, dt, *, start, n_sub="auto", refocus=()):
-        """The pools' signals :class:`ShellSignal` after the waveform ``g`` (T/m per sample of ``dt`` s).
+        """The pools' signals :class:`ShellSignal` after the waveform ``g`` (T/m per sample of ``dt`` s): ``(n_t,)``, or ``(n_meas, n_t)`` for
+        many waveforms at once, whose signals are then arrays ``(n_meas,)``.
 
-        ``n_sub`` divides each sample into equal steps (the Strang split's step is ``dt / n_sub``). ``"auto"`` doubles
-        them until the loss stands still to 1e-3 of itself, and refuses (``step_too_long``) beyond 4096. A number is
+        ``n_sub`` divides each sample into equal steps (the Strang split's step is ``dt / n_sub``). ``"auto"`` plays a waveform of few runs
+        of equal gradient, as pulses are, by one exact step a run (:mod:`dmipy_analytic._modal_steps`), to 1e-6 of the loss. Any other it
+        divides, and doubles the steps until the loss stands still to 1e-3 of itself, and refuses (``step_too_long``) beyond 4096. A number is
         played as stated, unless the loss is forecast more than 1 per cent off (water that crosses the pore within a
         step): refused, with the number it takes. ``start`` is
         ``"uniform"`` (the density 1 in both pools), ``"intra"`` or ``"extra"`` (density 1 in that pool only); the
         signals are normalised to the start's total magnetisation, so ``total`` is the echo of the start and
         ``intra`` and ``extra`` are the parts of it in each pool at the end. ``refocus`` is the sample indices before
         which an ideal 180 conjugates the magnetisation."""
+        single = np.ndim(g) == 1
         g, flips = self._waveform(g, refocus)
         auto = isinstance(n_sub, str)
         if auto and n_sub != "auto":
@@ -263,68 +273,104 @@ class PermeableShell:
         if n_sub < 1:
             raise ValueError(f"n_sub is a positive integer, not {n_sub}")
         self._start_vector(start)
-        if auto and not np.any(g):
+        pools = self._pools(g, float(dt), flips, start, None if auto else n_sub)
+        return ShellSignal(*(complex(p[0]) for p in pools)) if single else ShellSignal(*pools)
+
+    def _pools(self, g, dt, flips, start, n_sub):
+        """``(2, rows)``: the pools' signals of the waveforms ``g`` (rows, n_t), ``n_sub`` None for ``"auto"``."""
+        if n_sub is None and not np.any(g):
             return self._play(g, dt, flips, start, 1)
+        if n_sub is None and (exact := self._exact(g, dt, flips, start)) is not None:
+            return exact
         lam, field = self._field(g, flips)
-        if not auto:
-            check_parts(lam, field, float(dt), n_sub, "n_sub")
+        if n_sub is not None:
+            check_parts(lam, field, dt, n_sub, "n_sub")
             return self._play(g, dt, flips, start, n_sub)
 
         def run(parts, played=g):
             s = self._play(played, dt, flips, start, parts)
-            return s, np.array([s.intra, s.extra, s.total])
+            return s, np.concatenate([s, s.sum(0, keepdims=True)])
 
-        return halved(run, run(1, np.zeros_like(g))[1], parts_needed(lam, field, float(dt)), "n_sub",
-                      4.0 * len(g) * np.finfo(float).eps)[0]
+        return halved(run, run(1, np.zeros_like(g))[1], parts_needed(lam, field, dt), "n_sub",
+                      4.0 * g.shape[1] * np.finfo(float).eps)[0]
+
+    def _exact(self, g, dt, flips, start):
+        """The pools' signals by exact steps in the slowest modes of all harmonics together (:mod:`._modal_steps`), more of them until the
+        signals stand still; None where that takes more than ``MOST_MODES``, or the waveform has more than ``MOST_RUNS`` runs: between two
+        matrices the split keeps the harmonics apart, and is then the faster one."""
+        if len(_modal_steps.runs(g, flips)) > MOST_RUNS:
+            return None
+        order = np.argsort(self.lam, axis=None)
+        density = self._sv * self._start_vector(start) / self.volume              # sqrt(V) * density, in the first harmonic
+        inner = np.arange(self.n) < self.n_in
+        pools = np.stack([self._sv * inner, self._sv * ~inner]) / float(self._start_vector(start).sum())
+
+        def run(modes):
+            harmonic, mode = np.unravel_index(order[:modes], self.lam.shape)
+            U = self._U[harmonic, :, mode]                                          # (modes, cells)
+            first = harmonic == 0
+            place, odd = self._T[np.ix_(harmonic, harmonic)] * ((U * self.centroid) @ U.T), harmonic % 2 == 1
+            operator = _modal_steps.Operator(-self.lam[harmonic, mode], np.zeros(0), _modal_steps.real_turn(place, odd), 0.0,
+                                             float(self.centroid.max()), odd)
+            read = np.where(first, pools @ U.T, 0.0)
+            begin = np.where(first, U @ density, 0.0)
+            now = read @ _modal_steps.play([operator], begin, g, dt, GAMMA, flips=flips)
+            quiet = (read @ (np.exp(operator.lam * dt * g.shape[1]) * begin))[:, None]
+            signals, still = (np.concatenate([s, s.sum(0, keepdims=True)]) for s in (now, quiet))
+            return now, signals, np.abs(np.abs(still) - np.abs(signals))
+
+        return _modal_steps.settle(run, 24, MOST_MODES, self.lam.size, 1e-3 * LOSS_TOL, _modal_steps.ROUNDING)
 
     @staticmethod
     def _waveform(g, refocus):
-        """The checked amplitudes and the set of refocusing indices."""
+        """The checked amplitudes ``(rows, n_t)`` and the set of refocusing indices."""
         g = np.asarray(g, np.float64)
-        if g.ndim != 1:
-            raise ValueError(f"g is a vector of amplitudes per sample, not an array of shape {g.shape}")
+        if g.ndim not in (1, 2):
+            raise ValueError(f"g is a vector of amplitudes per sample, or one such row a waveform, not an array of shape {g.shape}")
+        g = np.atleast_2d(g)
         flips = [int(k) for k in refocus]
-        if any(k < 0 or k > len(g) for k in flips) or any(b <= a for a, b in zip(flips, flips[1:])):
-            raise ValueError(f"refocus holds strictly increasing sample indices in [0, {len(g)}], not {tuple(refocus)}")
+        if any(k < 0 or k > g.shape[1] for k in flips) or any(b <= a for a, b in zip(flips, flips[1:])):
+            raise ValueError(f"refocus holds strictly increasing sample indices in [0, {g.shape[1]}], not {tuple(refocus)}")
         return g, set(flips)
 
     def _field(self, g, flips):
         """The rates of the first harmonic's modes and the gradient's projection on them, for :mod:`._strang`."""
         if self.n_harmonics < 2:
-            return np.zeros(1), np.zeros((1, 1, len(g)))
-        sign = np.cumprod([-1.0 if k in flips else 1.0 for k in range(len(g))])
+            return np.zeros(1), np.zeros((1, *g.shape))
+        sign = np.cumprod([-1.0 if k in flips else 1.0 for k in range(g.shape[1])])
         weight = self._sv / np.sqrt(np.sum(self._sv ** 2))
         place = self._T[0, 1] * (self._U[1].T @ (weight * self.centroid))
-        return self.lam[1], GAMMA * place[:, None, None] * (g * sign)[None, None, :]
+        return self.lam[1], GAMMA * place[:, None, None] * (g * sign)[None]
 
     def _play(self, g, dt, flips, start, n_sub):
-        """The pools' signals with ``n_sub`` Strang steps a sample."""
+        """``(2, rows)``: the pools' signals with ``n_sub`` Strang steps a sample."""
         h = float(dt) / n_sub
+        rows, n_t = g.shape
         m0 = self._start_vector(start)
-        y = np.zeros((self.n_harmonics, self.n), complex)
-        y[0] = self._sv * m0 / self.volume                                    # sqrt(V) * density
+        y = np.zeros((self.n_harmonics, self.n, rows), complex)
+        y[0] = (self._sv * m0 / self.volume)[:, None]                          # sqrt(V) * density
         E_half, E_full = self._propagator(0.5 * h), self._propagator(h)
         y = self._apply(E_half, y)
-        n_steps = len(g) * n_sub
+        n_steps = n_t * n_sub
         s = 0
-        for k, gk in enumerate(g):
+        turn = -1j * GAMMA * h * self._mu[:, None] * self.centroid             # (L, n), a phase per T/m
+
+        def among_harmonics(Q, y):
+            return (Q @ y.reshape(len(Q), -1)).reshape(y.shape)
+
+        for k, gk in enumerate(g.T):
             if k in flips:
                 y = y.conj()
-            if gk != 0.0:
-                phase = np.exp(-1j * GAMMA * gk * h * self.centroid[None, :] * self._mu[:, None])   # (L, n)
-                prec = True
-            else:
-                prec = False
+            phase = np.exp(turn[..., None] * gk) if np.any(gk) else None
             for _ in range(n_sub):
-                if prec:
-                    y = self._Q @ (phase * (self._Q.T @ y))
+                if phase is not None:
+                    y = among_harmonics(self._Q, phase * among_harmonics(self._Q.T, y))
                 s += 1
                 y = self._apply(E_full if s < n_steps else E_half, y)
-        if len(g) in flips:
+        if n_t in flips:
             y = y.conj()
-        mass = self._sv * y[0]
-        total0 = float(m0.sum())
-        return ShellSignal(intra=complex(mass[:self.n_in].sum() / total0), extra=complex(mass[self.n_in:].sum() / total0))
+        mass = self._sv[:, None] * y[0]
+        return np.stack([mass[:self.n_in].sum(0), mass[self.n_in:].sum(0)]) / float(m0.sum())
 
     def _l0(self):
         return self.lam[0], self._U[0]
@@ -426,8 +472,8 @@ def reference(spec, g, dt, *, refocus, start, tol, cells, sub_steps, harmonics, 
     def run(ni, no, ns, L):
         shell = PermeableShell(spec, n_in=ni, n_out=no, n_harmonics=L)
         played, flips = shell._waveform(g, refocus)
-        s = shell._play(played, dt, flips, start, ns)                    # the levels judge the step themselves
-        return np.array([s.intra, s.extra, s.total])
+        intra, extra = shell._play(played, dt, flips, start, ns)[:, 0]   # the levels judge the step themselves
+        return np.array([intra, extra, intra + extra])
 
     trunc = np.zeros(3)
     L = harmonics
