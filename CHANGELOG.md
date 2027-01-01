@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+- **The JAX twin no longer refuses a schedule without a gradient between plates.** The split of its steps is halved until the loss
+  stands still; at no gradient nothing is lost, and from some 10 um on the rounding of a thousand steps (1e-10) was taken for a loss that
+  does not settle (`split_not_converged`). A change no larger than the same steps round at rest is now rounding. Every other strength was
+  right and keeps its value.
 - **The Gaussian-phase loss of a small pore under a sampled waveform is right.** `cylinder.gaussian_phase_waveform`,
   `sphere.gaussian_phase_waveform`, their JAX twins and `confined.signal` summed the memory of a mode at the samples and not
   over the steps. Where water crosses the pore within one step the loss `1 - S` came out far too large, without a word: under a

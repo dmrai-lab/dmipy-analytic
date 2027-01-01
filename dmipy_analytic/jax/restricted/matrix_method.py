@@ -70,8 +70,8 @@ def _pore_modes(shape, size_m, n_modes):
 
 def settled_parts(shape, g_axis, dt, D, size_m, *, n_modes):
     """Into how many equal parts each step of a concrete waveform must be split so that halving them once more moves the loss
-    ``1 - S`` by no more than one part in a thousand (or the signal by less than the precision in use resolves). Refused by
-    name above 256: use the numpy form, which takes the steps exactly."""
+    ``1 - S`` by no more than one part in a thousand, or the signal by less than the precision in use resolves: than the same steps
+    round without a gradient, where nothing is lost. Refused by name above 256: use the numpy form, which takes the steps exactly."""
     g, modes = jnp.asarray(g_axis), _pore_modes(shape, size_m, n_modes)
     resolution = 64.0 * len(modes[0]) * float(jnp.finfo(modes[0].dtype).eps)
     value, parts, moved = strang_signal(g, dt, D, *modes), 1, 0.0
@@ -80,6 +80,9 @@ def settled_parts(shape, g_axis, dt, D, size_m, *, n_modes):
         finer = strang_signal(jnp.repeat(g, parts), dt / parts, D, *modes)
         moved = abs(float(finer) - float(value))
         if moved <= max(_SPLIT_LOSS_TOL * abs(1.0 - float(finer)), resolution):
+            return parts
+        at_rest = strang_signal(jnp.repeat(jnp.zeros_like(g), parts), dt / parts, D, *modes)
+        if moved <= 2.0 * abs(1.0 - float(at_rest)):
             return parts
         value = finer
     raise ValueError(f"split_not_converged: a step of {float(dt):.3g} s is long for a {shape} of {float(size_m):.3g} m, and splitting "
