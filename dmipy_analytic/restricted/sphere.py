@@ -139,10 +139,10 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
         The gradient amplitude, T/m.
     delta, Delta : array_like
         The gradient pulse duration and separation, s; they broadcast against ``G``.
-    diameter : float
-        The diameter ``2 R`` of the sphere, m.
-    diffusivity : float
-        The diffusivity inside the sphere, m^2/s.
+    diameter : array_like
+        The diameter ``2 R`` of the sphere, m; it broadcasts against them too.
+    diffusivity : array_like
+        The diffusivity inside the sphere, m^2/s; likewise.
     n_roots : int
         The number of roots summed.
     gamma : float
@@ -154,8 +154,8 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
     Cotts RM (1968), J. Chem. Phys. 48:4938-4945 (the sphere);
     Balinov et al. (1993), J. Magn. Reson. A 104:17.
     """
-    D = diffusivity
-    radius = diameter / 2
+    D = np.asarray(diffusivity, dtype=float)[..., None]
+    radius = np.asarray(diameter, dtype=float)[..., None] / 2
     roots = _gaussian_phase_roots(n_roots)
     delta = np.asarray(delta, dtype=float)[..., None]
     Delta = np.asarray(Delta, dtype=float)[..., None]
@@ -164,7 +164,7 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
     alpha2 = alpha ** 2
     alpha2D = alpha2 * D
 
-    first_factor = -2 * (gamma * np.asarray(G, dtype=float)) ** 2 / D
+    first_factor = -2 * (gamma * np.asarray(G, dtype=float)) ** 2 / D[..., 0]
     summands = (
         alpha ** (-4) / (alpha2 * radius ** 2 - 2) *
         (
@@ -187,15 +187,18 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
 
     Parameters
     ----------
-    G : array_like, shape (n_t,) or (n_t, c)
+    G : array_like, shape (n_t,), (n_t, c) or (..., n_t, c)
         The gradient over each step, T/m: one component, or ``c`` Cartesian components whose phases add (the sphere
-        is isotropic, so any waveform, rotating or tensor-valued, is covered).
+        is isotropic, so any waveform, rotating or tensor-valued, is covered). Further leading axes are waveforms
+        (``c = 1`` for many along one axis).
     dt : float
         The length of a step, s.
-    diameter : float
-        The diameter ``2 R`` of the sphere, m.
-    diffusivity : float
-        The diffusivity inside the sphere, m^2/s.
+    diameter : array_like
+        The diameter ``2 R`` of the sphere, m; it broadcasts against the waveforms: one size, one for each, or
+        ``sizes[:, None]`` for every size under every waveform.
+    diffusivity : array_like
+        The diffusivity inside the sphere, m^2/s; likewise. For a curve over strengths of ONE waveform one call is enough:
+        ``S(s G) = S(G)^(s^2)``.
     n_roots : int
         The number of roots summed.
     gamma : float
@@ -207,19 +210,9 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     (2009), J. Magn. Reson. 200:189-197, Eq. 3 (the sphere); Murday and Cotts (1968), J. Chem. Phys. 48:4938.
     """
     G = np.asarray(G, dtype=np.float64)
-    components = G[:, None] if G.ndim == 1 else G
-    R = diameter / 2.0
-    D = diffusivity
-
+    components = np.moveaxis(G[:, None] if G.ndim == 1 else G, -1, -2)         # (..., c, n_t)
+    R = np.asarray(diameter, dtype=np.float64)[..., None, None] / 2.0
+    D = np.asarray(diffusivity, dtype=np.float64)[..., None, None]
     mu_k = _gaussian_phase_roots(n_roots)
-    lam_k = (mu_k / R) ** 2
     B_k = 2.0 * (R / mu_k) ** 2 / (mu_k ** 2 - 2.0)
-
-    phi = 0.0
-    for c in range(components.shape[1]):
-        G_f64 = np.ascontiguousarray(components[:, c])     # one contiguous waveform per component (the dot products)
-        for k in range(len(mu_k)):
-            phi += B_k[k] * mode_integral(G_f64, dt, lam_k[k] * D)
-
-    phi *= 0.5 * gamma ** 2
-    return np.exp(-phi)
+    return np.exp(-0.5 * gamma ** 2 * np.sum(B_k * mode_integral(components, dt, D * (mu_k / R) ** 2), axis=(-2, -1)))

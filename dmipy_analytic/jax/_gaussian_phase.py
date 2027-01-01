@@ -20,10 +20,18 @@ def step_weights(z):
 
 
 def mode_integral(G, dt, rate):
-    """The twin of :func:`dmipy_analytic._gaussian_phase.mode_integral`: the recursion is a ``jax.lax.scan``."""
+    """The twin of :func:`dmipy_analytic._gaussian_phase.mode_integral`: ``G`` (..., n_t) and ``rate`` (..., K) broadcast; the recursion is a
+    ``jax.lax.scan`` over the steps."""
     z = rate * dt
     phi_1, phi_2 = step_weights(z)
-    decay_step = jnp.exp(-z)
-    G = G.astype(jnp.result_type(G, decay_step, float))
-    _, H = jax.lax.scan(lambda before, now: (before * decay_step + now, before), jnp.zeros((), G.dtype), G)
-    return 2.0 * dt ** 2 * (phi_1 ** 2 * jnp.dot(G, H) + phi_2 * jnp.dot(G, G))
+    decay, one, own = jnp.exp(-z), dt * phi_1, dt ** 2 * phi_2
+    G = G.astype(jnp.result_type(G, decay, float))
+    nothing = jnp.zeros(jnp.broadcast_shapes(G.shape[:-1] + (1,), jnp.shape(rate)), G.dtype)
+
+    def step(carry, g):
+        memory, total = carry
+        g = g[..., None]
+        return (memory * decay + g * one, total + g * (g * own + one * memory)), None
+
+    (_, total), _ = jax.lax.scan(step, (nothing, nothing), jnp.moveaxis(G, -1, 0))
+    return 2.0 * total

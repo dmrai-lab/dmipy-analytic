@@ -3,7 +3,6 @@
 :func:`dmipy_analytic.restricted.sphere.sgp` has no twin: its terms are spherical Bessel functions and their
 derivatives of orders up to ``n_functions - 1``, which ``jax.scipy.special`` does not provide.
 """
-import jax
 import jax.numpy as jnp
 
 from ...constants import GAMMA
@@ -26,8 +25,8 @@ def sgp_long_time(q, diameter):
 
 def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GAMMA):
     """The twin of :func:`dmipy_analytic.restricted.sphere.gaussian_phase`."""
-    R = diameter / 2.0
-    D = diffusivity
+    R = jnp.asarray(diameter)[..., None] / 2.0
+    D = jnp.asarray(diffusivity)[..., None]
     roots = jnp.asarray(sphere_neumann_roots(1, n_roots))
     delta = jnp.asarray(delta)[..., None]
     Delta = jnp.asarray(Delta)[..., None]
@@ -36,7 +35,7 @@ def gaussian_phase(G, delta, Delta, diameter, diffusivity, n_roots=100, gamma=GA
     alpha2 = alpha ** 2
     alpha2D = alpha2 * D
 
-    first_factor = -2.0 * (gamma * jnp.asarray(G)) ** 2 / D
+    first_factor = -2.0 * (gamma * jnp.asarray(G)) ** 2 / D[..., 0]
 
     summands = (
         alpha ** (-4) / (alpha2 * R ** 2 - 2.0) *
@@ -57,18 +56,9 @@ def gaussian_phase_waveform(G, dt, diameter, diffusivity, n_roots=100, gamma=GAM
     """The twin of :func:`dmipy_analytic.restricted.sphere.gaussian_phase_waveform` for one waveform ``G`` of shape
     ``(n_t,)`` or ``(n_t, c)``: the waveform is held over its steps, and the components' phases add."""
     G = jnp.asarray(G)
-    components = G[:, None] if G.ndim == 1 else G
-    R = diameter / 2.0
-    D = diffusivity
-
+    components = jnp.moveaxis(G[:, None] if G.ndim == 1 else G, -1, -2)
+    R = jnp.asarray(diameter)[..., None, None] / 2.0
+    D = jnp.asarray(diffusivity)[..., None, None]
     mu_k = jnp.asarray(sphere_neumann_roots(1, n_roots))
-    lam_k = (mu_k / R) ** 2
     B_k = 2.0 * (R / mu_k) ** 2 / (mu_k ** 2 - 2.0)
-
-    lkD = lam_k * D
-    I_k_all = sum(
-        jax.vmap(lambda rate, c=c: mode_integral(components[:, c], dt, rate))(lkD)
-        for c in range(components.shape[1]))
-
-    phi = 0.5 * gamma ** 2 * jnp.sum(B_k * I_k_all)
-    return jnp.exp(-phi)
+    return jnp.exp(-0.5 * gamma ** 2 * jnp.sum(B_k * mode_integral(components, dt, D * (mu_k / R) ** 2), axis=(-2, -1)))

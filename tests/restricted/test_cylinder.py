@@ -11,6 +11,7 @@ pytest.importorskip("scipy.special")
 from scipy import special
 
 from dmipy_analytic.constants import GAMMA
+from dmipy_analytic import _gaussian_phase
 from dmipy_analytic.restricted import cylinder, plane
 from dmipy_analytic.restricted.matrix_method import MatrixPore, cylinder_neumann_roots
 
@@ -190,3 +191,44 @@ def test_the_capped_cylinder_is_the_cylinder_times_the_plates():
     assert cylinder.capped_sgp(q_perp, q_par, tau, d, L, D) == pytest.approx(
         cylinder.sgp(q_perp, tau, d, D) * plane.sgp(q_par, tau, L, D), rel=1e-15)
     assert cylinder.capped_sgp_long_time(np.zeros(1), np.zeros(1), d, L)[0] == 1.0
+
+
+def test_every_size_under_every_waveform_in_one_call_is_each_alone():
+    """Sizes, diffusivities and waveforms broadcast; runs of equal steps are one run, whichever waveform ends them."""
+    _check_broadcasting(cylinder, lambda G: G)
+
+
+def _check_broadcasting(pore, shaped):
+    rng = np.random.default_rng(2)
+    waves = np.stack([np.repeat([1.0, 0, -1, 0], [20, 30, 20, 30]), np.repeat(rng.normal(size=10), 10), rng.normal(size=100)]) * 0.08
+    sizes, D = np.array([0.3e-6, 2e-6, 4e-6, 9e-6]), np.array([2e-9, 1.1e-9, 2e-9])
+    got = pore.gaussian_phase_waveform(shaped(waves), 1e-4, sizes[:, None], D, n_roots=30)
+    want = [[pore.gaussian_phase_waveform(g, 1e-4, d, k, n_roots=30) for g, k in zip(waves, D, strict=True)] for d in sizes]
+    np.testing.assert_allclose(-np.log(got), -np.log(want), rtol=1e-9)
+    each = pore.gaussian_phase_waveform(shaped(waves), 1e-4, sizes[1:], 2e-9, n_roots=30)
+    np.testing.assert_allclose(-np.log(each), -np.log([pore.gaussian_phase_waveform(g, 1e-4, d, 2e-9, n_roots=30) for g, d in zip(waves, sizes[1:], strict=True)]),
+                               rtol=1e-9)
+    assert np.shape(pore.gaussian_phase_waveform(waves[0], 1e-4, 4e-6, 2e-9)) == ()
+    pairs = pore.gaussian_phase(np.array([0.1, 0.3]), 0.01, np.array([[0.02], [0.05]]), sizes[:, None, None], 2e-9, n_roots=30)
+    assert pairs.shape == (4, 2, 2)
+    assert pairs[2, 1, 0] == pytest.approx(pore.gaussian_phase(0.1, 0.01, 0.05, 4e-6, 2e-9, n_roots=30), rel=1e-14)
+
+
+def test_the_cosine_and_the_geometry_factor_take_every_size():
+    sizes = np.array([1e-6, 4e-6, 9e-6])
+    got = cylinder.gaussian_phase_cosine(0.1, 2 * np.pi * np.array([50.0, 100.0]), 0.02, sizes[:, None], 2e-9)
+    np.testing.assert_allclose(got, [[cylinder.gaussian_phase_cosine(0.1, 2 * np.pi * f, 0.02, d, 2e-9) for f in (50.0, 100.0)] for d in sizes], rtol=1e-14)
+    np.testing.assert_allclose(cylinder.geometry_factor(sizes, 2e-9), [cylinder.geometry_factor(d, 2e-9) for d in sizes], rtol=1e-14)
+
+
+def test_the_steps_are_passed_once_however_many_signals_are_asked(monkeypatch):
+    """No clock: the exponentials of the step, one array a run length, and the roots found once for all calls."""
+    weights, calls = _gaussian_phase.step_weights, []
+    monkeypatch.setattr(_gaussian_phase, "step_weights", lambda z: calls.append(np.shape(z)) or weights(z))
+    cylinder.gaussian_phase(0.1, 0.01, 0.03, 4e-6, 2e-9)
+    monkeypatch.setattr(cylinder, "cylinder_neumann_roots", lambda *a: pytest.fail("the roots are found again"))
+    wave = np.repeat([1.0, 0, -1, 0], [200, 300, 200, 300])
+    for n in (1, 50):
+        calls.clear()
+        signals = cylinder.gaussian_phase_waveform(np.linspace(0.01, 0.1, n)[:, None] * wave, 1e-4, 4e-6, 2e-9)
+        assert signals.shape == (n,) and len(calls) == 2                # 200 and 300 steps

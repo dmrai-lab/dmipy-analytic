@@ -8,6 +8,11 @@ the project follows [Semantic Versioning](https://semver.org/).
   stands still; at no gradient nothing is lost, and from some 10 um on the rounding of a thousand steps (1e-10) was taken for a loss that
   does not settle (`split_not_converged`). A change no larger than the same steps round at rest is now rounding. Every other strength was
   right and keeps its value.
+- **The Gaussian-phase formulas of cylinder and sphere take a whole curve at once.** Sizes, diffusivities and waveforms broadcast, in
+  `gaussian_phase_waveform`, `gaussian_phase`, `gaussian_phase_cosine` and `geometry_factor` and their JAX twins: `(..., n_t)` waveforms across
+  a cylinder, `(..., n_t, c)` in a sphere, `sizes[:, None]` for every size under each. The steps are passed once for every root, size and
+  waveform together, and a run of equal steps is one step. Fifty strengths of a cosine of 2,000 steps: 0.06 s for 4.9 s; of a pulse pair
+  0.6 ms for 4 s. The roots of the cylinder are kept between calls: `cylinder.gaussian_phase` takes 0.04 ms for 4 ms.
 - **The exact solution of a closed pore takes a whole curve at once.** `matrix_restricted_batch` no longer loops: in units of the radius the
   signals of one pore share each step's exponential, read from one table in the gradient's strength, and every step stays exact.
   `D` and `size_m` may be one for each waveform, a list may hold waveforms of different lengths, and every signal has its own measured

@@ -13,6 +13,8 @@ from scipy import special
 from dmipy_analytic.restricted import sphere
 from dmipy_analytic.restricted.matrix_method import MatrixPore, sphere_neumann_roots
 
+from .test_cylinder import _check_broadcasting
+
 D = 2e-9
 
 
@@ -128,3 +130,14 @@ def test_the_phases_of_the_components_of_a_gradient_add():
     together = sphere.gaussian_phase_waveform(G, dt, d, D, n_roots=20)
     apart = np.prod([sphere.gaussian_phase_waveform(G[:, c], dt, d, D, n_roots=20) for c in range(3)])
     assert together == pytest.approx(apart, rel=1e-12)
+
+
+def test_every_size_under_every_waveform_in_one_call_is_each_alone():
+    _check_broadcasting(sphere, lambda G: G[..., None])                 # many waveforms along one axis: a last axis of one component
+
+
+def test_many_turning_waveforms_are_each_alone():
+    G = 0.05 * np.random.default_rng(5).normal(size=(4, 60, 3))
+    got = sphere.gaussian_phase_waveform(G, 1e-4, np.array([1e-6, 3e-6, 6e-6, 9e-6]), D, n_roots=20)
+    want = [sphere.gaussian_phase_waveform(g, 1e-4, d, D, n_roots=20) for g, d in zip(G, (1e-6, 3e-6, 6e-6, 9e-6), strict=True)]
+    np.testing.assert_allclose(-np.log(got), -np.log(want), rtol=1e-9)
