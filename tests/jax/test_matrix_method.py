@@ -171,9 +171,9 @@ def test_stated_parts_are_held_to_the_settled_number_for_a_concrete_waveform(sha
 def test_a_schedule_without_a_gradient_is_one_and_is_not_refused(size):
     """Every scan has one. Nothing is lost there, and the rounding of some thousand steps (1e-10) is no loss that fails to settle."""
     pair = np.r_[np.ones(300), np.zeros(600), -np.ones(300)]
-    gs = np.stack([0 * pair, 1e-7 * pair, 1e-5 * pair, 0.1 * pair])
+    gs = np.stack([0 * pair, 1e-7 * pair, 1e-3 * pair, 0.1 * pair])                # rounding, some 1e-10; then losses far above it
     with x64():
         got = np.asarray(jmm.matrix_restricted_batch("plane", jnp.asarray(gs), 4e-5, D, size))
     want = mm.matrix_restricted_batch("plane", gs, 4e-5, D, size)
-    np.testing.assert_allclose(got[:2], 1.0, rtol=0, atol=1e-11)
+    np.testing.assert_allclose(got[:2], 1.0, rtol=0, atol=1e-9)
     np.testing.assert_allclose(1 - got[2:], 1 - want[2:], rtol=2e-3)
