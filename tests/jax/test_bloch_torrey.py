@@ -83,7 +83,8 @@ def test_the_twin_carries_the_bound_pools(pool):
                           density=(1.0, 0.0), binding_reactivity=5e-5, dwell_time=5e-3, bound_R2=40.0, bound_omega=60.0,
                           n_cells=64)
     G = _waveform()
-    want = model.signal(G, 1e-4, refocus=(100,), pool=pool)
+    parts = model.settled_parts(G, 1e-4, refocus=(100,))                    # the split the twin takes by itself
+    want = model.signal(G, 1e-4, refocus=(100,), pool=pool, sub_steps=parts)
     with x64():
         got = complex(jbt.signal(model, jnp.asarray(G), 1e-4, refocus=(100,), pool=pool))
     N = len(model.x_state)

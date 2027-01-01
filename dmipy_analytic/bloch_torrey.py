@@ -47,20 +47,37 @@ operator there: the state, continuous in time, is carried from one interval's ei
 (``c' = U'^T U c``) at the start of the first step after the breakpoint, which lies on a step boundary, so the restart
 is exact.
 
-**Its accuracy.** The scheme is second order in the cell width and in the step: refining either by two leaves a
-quarter of the error, so the change is three quarters of it. The cell count and the sub-steps per waveform sample are arguments, and the
+**Exact steps.** Without a stated number of sub-steps nothing is split: on the slowest modes of the same operator a run of equal
+gradient is one matrix exponential (:mod:`dmipy_analytic._modal_steps`), shared by every strength and every waveform of the call, and
+modes are added until the answer stands still.
+
+**Its accuracy.** The scheme is second order in the cell width: refining it by two leaves a quarter of the error, so the change is three
+quarters of it. The same holds of the step where the sub-steps are stated. The cell count and the sub-steps are arguments, and the
 tests state the error of the defaults by refining both (Richardson), on every configuration they compare.
 
-The diffusion step needs the symmetric eigendecomposition of ``numpy.linalg.eigh``; nothing else.
+It needs numpy alone.
 """
 import math
 
 import numpy as np
 
-from ._strang import MAX_PARTS, check_parts, halved, keep_water, parts_needed
+from . import _modal_steps
+from ._strang import LOSS_TOL, MAX_PARTS, check_parts, halved, keep_water, parts_needed
 from .constants import GAMMA
 
 __all__ = ["BlochTorrey1D"]
+
+MODES_TOL = 1e-3 * LOSS_TOL
+"""The error of a signal, of its loss, at which the modes of the exact steps suffice: far below what the cells leave, which a caller
+measures by refining them."""
+SMALL_GRID = 240
+"""Up to this many cells all modes are taken where the slowest do not suffice."""
+ROUNDING = 1e-13
+"""The change of a signal below which it stands still whatever its loss."""
+EXTINCT = 45.0
+"""A mode that decays by ``exp(-45) = 3e-20`` within half a step is not carried."""
+WAVES_PER_LENGTH = 4.0
+"""The shortest wave to begin with, in turned lengths ``(D / gamma G)^(1/3)``."""
 
 
 def _per_layer(value, n_layers, name):
@@ -311,8 +328,10 @@ class BlochTorrey1D:
             The step indices before which an ideal 180 conjugates the magnetisation, strictly increasing in
             ``[0, n_t]`` (``n_t``: after the last step).
         sub_steps : int or "auto"
-            The Strang steps each step of ``G`` is divided into. ``"auto"`` doubles them until the loss the fields cause
-            stands still to 1e-3 of itself, and refuses (``step_too_long``) beyond 4096. A number is played as stated,
+            ``"auto"`` plays each run of equal gradient as one exact step, in as many modes of the diffusion as the loss needs to stand
+            still to 1e-6 of itself; what is left is the error of the cells. Where that takes too many modes, each step is divided into
+            Strang steps, doubled until the loss stands still to 1e-3 of itself and refused (``step_too_long``) beyond 4096. A
+            number divides each step into that many Strang steps, played as stated,
             unless the loss is forecast more than 1 per cent off (water that crosses a layer within a step): refused,
             with the number it takes. Every
             permeability breakpoint lies on a boundary of these steps, ``t = j dt / sub_steps`` for an integer ``j``
@@ -343,7 +362,9 @@ class BlochTorrey1D:
                 or any(b <= a for a, b in zip(flips, flips[1:])):
             raise ValueError(f"refocus holds strictly increasing step indices in [0, {n_t}], not {tuple(refocus)!r}")
         flips = set(flips)
-        m, sub = self._settled(G2, float(dt), flips, sub_steps)
+        m = self._exact(G2, float(dt), flips) if isinstance(sub_steps, str) and sub_steps == "auto" else None
+        if m is None:
+            m, sub = self._settled(G2, float(dt), flips, sub_steps)
         if m is None:
             m = self._play(G2, float(dt), flips, sub)
         norm = float(np.sum(self.mass0))
@@ -388,6 +409,41 @@ class BlochTorrey1D:
             check_parts(lam, field, dt, sub, "sub_steps")
         return None, sub
 
+    def _exact(self, G2, dt, flips):
+        """The magnetisation by exact steps in the slowest modes (:mod:`._modal_steps`), more of them until every
+        signal stands still, or all of a small grid's; None where that takes more than a third of a large one's, or nothing acts
+        on the modes."""
+        changes = self.breakpoint_steps(dt)
+        rates = self.R2_state + 1j * self.omega_state
+        if not np.any(G2) and np.ptp(rates) == 0.0:
+            return None
+        weight, norm = self.sqrt_w, float(np.sum(self.mass0))
+
+        def run(modes, G):
+            m = _modal_steps.play(list(zip(self.lam, self.U, strict=True)), self.x_state, rates, self.mass0 / weight, G, dt, self.gamma,
+                                  flips=flips, changes=changes, modes=modes) * weight[:, None]
+            return m, m.sum(0) / norm
+
+        most = len(weight) if len(weight) <= SMALL_GRID else len(weight) // 3
+        modes = self._first_modes(G2)
+        if 3 * modes > 2 * most:
+            return run(most, G2)[0] if most == len(weight) else None
+        still = np.abs(run(modes, np.zeros((1, G2.shape[1])))[1])
+        before = run(modes, G2)[1]
+        while (modes := modes * 3 // 2) < most:
+            m, now = run(modes, G2)
+            allowed = np.maximum(MODES_TOL * np.abs(still - np.abs(now)), ROUNDING)
+            if np.all(np.abs(now - before) <= 4.0 * allowed):             # half as many modes again leave about an eighth of the error
+                return m
+            before = now
+        return run(most, G2)[0] if most == len(weight) else None
+
+    def _first_modes(self, G2):
+        """How many modes to begin with: waves down to a few times the length on which the strongest gradient turns the water."""
+        length = float(self.edges[-1] - self.edges[0])
+        turned = self.gamma * float(np.abs(G2).max(initial=0.0)) / self.D
+        return max(24, int(np.ceil(WAVES_PER_LENGTH * length * turned ** (1.0 / 3.0) / np.pi)))
+
     def _halved(self, G2, dt, flips):
         """The magnetisation with the parts doubled until the loss stands still, and the parts."""
         fields = list(self._fields(G2, flips))
@@ -416,8 +472,9 @@ class BlochTorrey1D:
             return self._play_squared(G2, flips, tau, doublings, on)
         change = self.breakpoint_steps(tau)                              # the step at whose start each interval begins
         piece = 0
-        half = np.exp(0.5 * tau * self.lam[0])[:, None]
-        U = self.U[0]
+        alive = [lam > -EXTINCT / (0.5 * tau) if n_t else np.ones(len(lam), bool) for lam in self.lam]       # modes half a step leaves
+        half = np.exp(0.5 * tau * self.lam[0][alive[0]])[:, None]
+        U = self.U[0][:, alive[0]]
         UT = U.T
         y = (self.mass0 / self.sqrt_w).astype(complex)[:, None] * np.ones((1, G2.shape[0]))
         c = UT @ y                                                      # the symmetrised state's eigenbasis coefficients
@@ -430,9 +487,9 @@ class BlochTorrey1D:
                 while piece < len(change) and change[piece] == k * sub + j:
                     piece += 1                                          # the operator changes: carry the state over
                     y = U @ c
-                    U = self.U[piece]
+                    U = self.U[piece][:, alive[piece]]
                     UT = U.T
-                    half = np.exp(0.5 * tau * self.lam[piece])[:, None]
+                    half = np.exp(0.5 * tau * self.lam[piece][alive[piece]])[:, None]
                     c = UT @ y
                 c = half * (UT @ (V * (U @ (half * c))))
         y = U @ c
