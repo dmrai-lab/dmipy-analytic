@@ -33,4 +33,5 @@ assertions = [
     "tests/test_confined.py::test_cylinder_and_sphere_keep_their_numbers_bit_for_bit_through_the_shared_step:62b64e8b53 it pinned the sampled numbers, which were wrong; test_a_step_is_integrated_and_not_sampled holds the step to a quadrature",
     "tests/test_confined.py::test_two_pulses_closed_form_is_the_limit_of_the_sampled_waveform:174e3c3205 equal to 1e-12 on any steps: test_two_pulses_on_the_steps_give_the_closed_form",
     "tests/test_confined.py::test_four_pulses_closed_form_is_the_limit_of_the_sampled_waveform:892c4e2e81 equal to 1e-12 on any steps: test_four_pulses_on_the_steps_give_the_closed_form",
+    "tests/restricted/test_matrix_method.py::test_vector_reuses_equal_gradient_propagators:859c104aed it counted the dense exponentials of the old route; test_a_turning_gradient_meets_one_dense_exponential_a_run holds the new one to them, test_fifty_strengths_make_as_many_exponentials_as_one counts",
 ]

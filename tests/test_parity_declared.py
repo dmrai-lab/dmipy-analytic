@@ -252,12 +252,12 @@ def test_a_declared_complex_number_is_held_to_the_modulus_of_its_difference(tmp_
 
 
 def test_the_declared_signals_are_the_products_of_every_step_of_the_cosine():
-    """The six re-baselined signals: the cosine of ``calls.py`` in its pores. The small bases are held to the plain product of the
-    400 steps' own exponentials."""
+    """The re-baselined cosines of ``calls.py`` in its six pores. The small bases are held to the plain product of the 400 steps' own
+    exponentials, with the position matrix in closed form."""
     linalg = pytest.importorskip("scipy.linalg")
     from dmipy_analytic.restricted import matrix_method as mm
 
-    keys = sorted(k for g, k in _declared_all()[1] if g == "g06_matrix_method")
+    keys = sorted(k for g, k in _declared_all()[1] if g == "g06_matrix_method" and k.endswith("/signal/ogse"))
     entries = json.loads((REFERENCE / "g06_matrix_method.json").read_text())["entries"]
     assert len(keys) == 6
     assert keys == sorted(k for k in entries if k.endswith("/signal/ogse"))

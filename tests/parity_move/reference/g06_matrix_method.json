@@ -1,22 +1,14 @@
 {
  "entries": {
-  "ANGULAR_NODES": {
-   "kind": "int",
-   "value": 2048
-  },
   "DEFAULT_MODES": {
    "kind": "str",
    "value": "{'plane': 24, 'cylinder': (24, 18), 'sphere': (24, 18)}"
   },
-  "RADIAL_NODES": {
-   "kind": "int",
-   "value": 4000
-  },
   "cylinder/6e-06/(8, 6)/B": {
    "dtype": "<f8",
    "kind": "array",
-   "npz": "a12",
-   "sha256": "651dd68ed2c0954472e82bab63807d8c6f48bb98997046f6cc5cdfe3e95b0b39",
+   "npz": "a11",
+   "sha256": "576d6f2962c0ae41919fabff4f41b46646c7d39e1318431e484508f7f70a8c73",
    "shape": [
     54,
     54
@@ -25,99 +17,97 @@
   "cylinder/6e-06/(8, 6)/lam": {
    "dtype": "<f8",
    "kind": "array",
-   "npz": "a11",
+   "npz": "a10",
    "sha256": "ca0c4a567bc4e55a0c9f663a001db6ad9aa8d3801a1b220f45bb3201d337b76f",
    "shape": [
     54
    ]
   },
-  "cylinder/6e-06/(8, 6)/restricted_batch": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a13",
-   "sha256": "24fb5c04acffd15f67dfb89002c32f7e00450059a81d119272fbb10735a6f21d",
-   "shape": [
-    3
-   ]
+  "cylinder/6e-06/(8, 6)/restricted_batch/0": {
+   "kind": "complex",
+   "value": "(0.9992786890635055+0j)"
+  },
+  "cylinder/6e-06/(8, 6)/restricted_batch/1": {
+   "kind": "complex",
+   "value": "(0.9885143917217625+0j)"
+  },
+  "cylinder/6e-06/(8, 6)/restricted_batch/2": {
+   "kind": "complex",
+   "value": "(0.9743223718058339+0j)"
   },
   "cylinder/6e-06/(8, 6)/restricted_signal": {
-   "kind": "float",
-   "value": "0.9898862160988098"
+   "kind": "complex",
+   "value": "(0.9898862166709239+0j)"
   },
   "cylinder/6e-06/(8, 6)/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9847750696956927+0j)"
+   "value": "(0.9847750705611116+0j)"
   },
   "cylinder/6e-06/(8, 6)/signal/one_step": {
    "kind": "complex",
-   "value": "(0.9999686755477121+0j)"
+   "value": "(0.9999686755496784+0j)"
   },
   "cylinder/6e-06/(8, 6)/signal/pgse": {
    "kind": "complex",
-   "value": "(0.9898862160988098+0j)"
+   "value": "(0.9898862166709239+0j)"
   },
   "cylinder/6e-06/(8, 6)/signal/ramped": {
    "kind": "complex",
-   "value": "(0.994348359953755+0j)"
+   "value": "(0.9943483602741731+0j)"
   },
   "cylinder/6e-06/(8, 6)/signal/zero": {
    "kind": "complex",
    "value": "(1+0j)"
   },
-  "cylinder/6e-06/None/B/bytes": {
-   "kind": "bytes",
-   "n": 32,
-   "sha256": "9e84f0634720287fb548a8543c62c2691c430388606a64017796ba17eb292dfe"
-  },
-  "cylinder/6e-06/None/B/dtype": {
-   "kind": "str",
-   "value": "<f8"
-  },
-  "cylinder/6e-06/None/B/shape": {
-   "kind": "list",
-   "value": "[450, 450]"
-  },
-  "cylinder/6e-06/None/lam/bytes": {
-   "kind": "bytes",
-   "n": 32,
-   "sha256": "561cbe27ca7d4cb77bccbe7be4ccd8aab054ab9922098ac4d10ee7907708f657"
-  },
-  "cylinder/6e-06/None/lam/dtype": {
-   "kind": "str",
-   "value": "<f8"
-  },
-  "cylinder/6e-06/None/lam/shape": {
-   "kind": "list",
-   "value": "[450]"
-  },
-  "cylinder/6e-06/None/restricted_batch": {
+  "cylinder/6e-06/None/B_on_a_ramp": {
    "dtype": "<f8",
    "kind": "array",
-   "npz": "a18",
-   "sha256": "93a924e7e4994f20edc2997d0cb1318172b0541c778cf16a823e65e645e0f968",
+   "npz": "a17",
+   "sha256": "0167594db2662de7a0ccc8013a1c40392533c742d582cb800e6ff7c95038ce5e",
    "shape": [
-    3
+    450
    ]
   },
+  "cylinder/6e-06/None/lam": {
+   "dtype": "<f8",
+   "kind": "array",
+   "npz": "a16",
+   "sha256": "cab3919fae18fd994fe754860162c4c6668669c17807852687d15c4ac6216df7",
+   "shape": [
+    450
+   ]
+  },
+  "cylinder/6e-06/None/restricted_batch/0": {
+   "kind": "complex",
+   "value": "(0.9992786885430043+0j)"
+  },
+  "cylinder/6e-06/None/restricted_batch/1": {
+   "kind": "complex",
+   "value": "(0.988514383489452+0j)"
+  },
+  "cylinder/6e-06/None/restricted_batch/2": {
+   "kind": "complex",
+   "value": "(0.9743223536058521+0j)"
+  },
   "cylinder/6e-06/None/restricted_signal": {
-   "kind": "float",
-   "value": "0.9898862090855192"
+   "kind": "complex",
+   "value": "(0.9898862096581122+0j)"
   },
   "cylinder/6e-06/None/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9847750541724869+0j)"
+   "value": "(0.9847750550376043+0j)"
   },
   "cylinder/6e-06/None/signal/one_step": {
    "kind": "complex",
-   "value": "(0.9999686750947178+0j)"
+   "value": "(0.9999686750966872+0j)"
   },
   "cylinder/6e-06/None/signal/pgse": {
    "kind": "complex",
-   "value": "(0.9898862090855192+0j)"
+   "value": "(0.9898862096581122+0j)"
   },
   "cylinder/6e-06/None/signal/ramped": {
    "kind": "complex",
-   "value": "(0.9943483559691211+0j)"
+   "value": "(0.9943483562898618+0j)"
   },
   "cylinder/6e-06/None/signal/zero": {
    "kind": "complex",
@@ -159,60 +149,55 @@
     6
    ]
   },
-  "plane/1.2e-05/None/B/bytes": {
-   "kind": "bytes",
-   "n": 32,
-   "sha256": "8a12d9fa06ffa3d4758170e8abc4b0e1c8a6c396dfb018ced1227d75d109803a"
-  },
-  "plane/1.2e-05/None/B/dtype": {
-   "kind": "str",
-   "value": "<f8"
-  },
-  "plane/1.2e-05/None/B/shape": {
-   "kind": "list",
-   "value": "[25, 25]"
-  },
-  "plane/1.2e-05/None/lam/bytes": {
-   "kind": "bytes",
-   "n": 32,
-   "sha256": "dcd42b4b1e14cc32f471debb6c19209653609a1ad5e5d003e852292f6f5a629b"
-  },
-  "plane/1.2e-05/None/lam/dtype": {
-   "kind": "str",
-   "value": "<f8"
-  },
-  "plane/1.2e-05/None/lam/shape": {
-   "kind": "list",
-   "value": "[25]"
-  },
-  "plane/1.2e-05/None/restricted_batch": {
+  "plane/1.2e-05/None/B_on_a_ramp": {
    "dtype": "<f8",
    "kind": "array",
-   "npz": "a17",
-   "sha256": "06d7e92390c3b91ecf07ba12009477dfee9b8a55c62ada5232a1165a454f7519",
+   "npz": "a15",
+   "sha256": "635e7dbef4687cf96aac67fec7ef16fedf2d6b3a5771fafe16fd71c4600e7674",
    "shape": [
-    3
+    25
    ]
   },
+  "plane/1.2e-05/None/lam": {
+   "dtype": "<f8",
+   "kind": "array",
+   "npz": "a14",
+   "sha256": "01729eb042a53bf1d55f2eeefcc7ae07fde11bf08ec5e5756a6c88240d1831db",
+   "shape": [
+    25
+   ]
+  },
+  "plane/1.2e-05/None/restricted_batch/0": {
+   "kind": "complex",
+   "value": "(0.9921255483267566+0j)"
+  },
+  "plane/1.2e-05/None/restricted_batch/1": {
+   "kind": "complex",
+   "value": "(0.8801363092145478+0j)"
+  },
+  "plane/1.2e-05/None/restricted_batch/2": {
+   "kind": "complex",
+   "value": "(0.7475693239516251+0j)"
+  },
   "plane/1.2e-05/None/restricted_signal": {
-   "kind": "float",
-   "value": "0.8801737485972199"
+   "kind": "complex",
+   "value": "(0.8801737606203929+0j)"
   },
   "plane/1.2e-05/None/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9644677203570162+9.665838797300233e-20j)"
+   "value": "(0.9644677247807073+0j)"
   },
   "plane/1.2e-05/None/signal/one_step": {
    "kind": "complex",
-   "value": "(0.9998291747604678-1.7822071133252475e-18j)"
+   "value": "(0.9998291747809528+0j)"
   },
   "plane/1.2e-05/None/signal/pgse": {
    "kind": "complex",
-   "value": "(0.8801737485972199-4.9221837429218296e-24j)"
+   "value": "(0.8801737606203929+0j)"
   },
   "plane/1.2e-05/None/signal/ramped": {
    "kind": "complex",
-   "value": "(0.9408927666778395-2.5028720259708014e-24j)"
+   "value": "(0.9408927728243012+0j)"
   },
   "plane/1.2e-05/None/signal/zero": {
    "kind": "complex",
@@ -222,7 +207,7 @@
    "dtype": "<f8",
    "kind": "array",
    "npz": "a9",
-   "sha256": "3b01a6886fdfe619a95f599b25aa49a0e8d902cdf0eea3b767e13c32c84dd1fc",
+   "sha256": "1d90f8c2df2241dcb105bfce2ddf0888ff40eaf383aaa489bc0cf4087c835a8a",
    "shape": [
     17,
     17
@@ -237,34 +222,37 @@
     17
    ]
   },
-  "plane/8e-06/16/restricted_batch": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a10",
-   "sha256": "0b279ac7dee5a1364214a49d2a915426af561897ed9998124a66d3be8f663f7a",
-   "shape": [
-    3
-   ]
+  "plane/8e-06/16/restricted_batch/0": {
+   "kind": "complex",
+   "value": "(0.9970323963264752+0j)"
+  },
+  "plane/8e-06/16/restricted_batch/1": {
+   "kind": "complex",
+   "value": "(0.9533668028285722+0j)"
+  },
+  "plane/8e-06/16/restricted_batch/2": {
+   "kind": "complex",
+   "value": "(0.8975631562736587+0j)"
   },
   "plane/8e-06/16/restricted_signal": {
-   "kind": "float",
-   "value": "0.9567874958596405"
+   "kind": "complex",
+   "value": "(0.9567875003081239+0j)"
   },
   "plane/8e-06/16/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9708726273427885+3.236738478521832e-20j)"
+   "value": "(0.9708726304891069+0j)"
   },
   "plane/8e-06/16/signal/one_step": {
    "kind": "complex",
-   "value": "(0.9999245671553538-1.1880512693275786e-18j)"
+   "value": "(0.9999245671642386+0j)"
   },
   "plane/8e-06/16/signal/pgse": {
    "kind": "complex",
-   "value": "(0.9567874958596405-7.191142797144383e-27j)"
+   "value": "(0.9567875003081239+0j)"
   },
   "plane/8e-06/16/signal/ramped": {
    "kind": "complex",
-   "value": "(0.9770224872161992-8.30937465805842e-27j)"
+   "value": "(0.9770224896071427+0j)"
   },
   "plane/8e-06/16/signal/zero": {
    "kind": "complex",
@@ -285,8 +273,8 @@
   "sphere/1e-05/(8, 6)/B": {
    "dtype": "<f8",
    "kind": "array",
-   "npz": "a15",
-   "sha256": "c63ccc1f2d4d8aadcf446ff949128bcfc5cda1b78909a2097592f8218e1354e1",
+   "npz": "a13",
+   "sha256": "38c44e971f9d5f61bc29eeaaffb2b6408a2fae9b4ace2b57197fc88e5e569fff",
    "shape": [
     54,
     54
@@ -295,99 +283,97 @@
   "sphere/1e-05/(8, 6)/lam": {
    "dtype": "<f8",
    "kind": "array",
-   "npz": "a14",
+   "npz": "a12",
    "sha256": "0089a205c02968595d010d749e89e2a83d27016ec29dfc97d18a4ada69ebbbcb",
    "shape": [
     54
    ]
   },
-  "sphere/1e-05/(8, 6)/restricted_batch": {
-   "dtype": "<f8",
-   "kind": "array",
-   "npz": "a16",
-   "sha256": "7e06eb2e41c947fc30bc22c78a3fb6b353e860332122c8ad9b8fcc1a0224eb58",
-   "shape": [
-    3
-   ]
+  "sphere/1e-05/(8, 6)/restricted_batch/0": {
+   "kind": "complex",
+   "value": "(0.9973563918507319+0j)"
+  },
+  "sphere/1e-05/(8, 6)/restricted_batch/1": {
+   "kind": "complex",
+   "value": "(0.9584215039624469+0j)"
+  },
+  "sphere/1e-05/(8, 6)/restricted_batch/2": {
+   "kind": "complex",
+   "value": "(0.9085563221734979+0j)"
   },
   "sphere/1e-05/(8, 6)/restricted_signal": {
-   "kind": "float",
-   "value": "0.9617986542931936"
+   "kind": "complex",
+   "value": "(0.961798642139147+0j)"
   },
   "sphere/1e-05/(8, 6)/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9708257067781325+0j)"
+   "value": "(0.9708256975294831+0j)"
   },
   "sphere/1e-05/(8, 6)/signal/one_step": {
    "kind": "complex",
-   "value": "(0.999929349365344+0j)"
+   "value": "(0.9999293493431749+0j)"
   },
   "sphere/1e-05/(8, 6)/signal/pgse": {
    "kind": "complex",
-   "value": "(0.9617986542931936+0j)"
+   "value": "(0.961798642139147+0j)"
   },
   "sphere/1e-05/(8, 6)/signal/ramped": {
    "kind": "complex",
-   "value": "(0.9794919816486262+0j)"
+   "value": "(0.9794919750606118+0j)"
   },
   "sphere/1e-05/(8, 6)/signal/zero": {
    "kind": "complex",
    "value": "(1+0j)"
   },
-  "sphere/1e-05/None/B/bytes": {
-   "kind": "bytes",
-   "n": 32,
-   "sha256": "279258e16c7bb3dc99e50ec78ea3710e8f5e75c25192f40eba6db80415734080"
-  },
-  "sphere/1e-05/None/B/dtype": {
-   "kind": "str",
-   "value": "<f8"
-  },
-  "sphere/1e-05/None/B/shape": {
-   "kind": "list",
-   "value": "[450, 450]"
-  },
-  "sphere/1e-05/None/lam/bytes": {
-   "kind": "bytes",
-   "n": 32,
-   "sha256": "3c2bb1d98f571096b338249aea08d7ba8a2d22cfc7813277a8e06528850d7750"
-  },
-  "sphere/1e-05/None/lam/dtype": {
-   "kind": "str",
-   "value": "<f8"
-  },
-  "sphere/1e-05/None/lam/shape": {
-   "kind": "list",
-   "value": "[450]"
-  },
-  "sphere/1e-05/None/restricted_batch": {
+  "sphere/1e-05/None/B_on_a_ramp": {
    "dtype": "<f8",
    "kind": "array",
    "npz": "a19",
-   "sha256": "311f6c5c84849dbdb4f3d84a06ceff0914e460a727f3e7334fab7057316b48ce",
+   "sha256": "f4f068fb9a2f9523a5f069bf932135121f714fd11f2d15b2219cf67000f81953",
    "shape": [
-    3
+    450
    ]
   },
+  "sphere/1e-05/None/lam": {
+   "dtype": "<f8",
+   "kind": "array",
+   "npz": "a18",
+   "sha256": "636355d7d3ebec5ff6c6fcfec87c604e2a797049d8c66786d2c28b324639510a",
+   "shape": [
+    450
+   ]
+  },
+  "sphere/1e-05/None/restricted_batch/0": {
+   "kind": "complex",
+   "value": "(0.997356388513436+0j)"
+  },
+  "sphere/1e-05/None/restricted_batch/1": {
+   "kind": "complex",
+   "value": "(0.9584214534146268+0j)"
+  },
+  "sphere/1e-05/None/restricted_batch/2": {
+   "kind": "complex",
+   "value": "(0.9085562165849416+0j)"
+  },
   "sphere/1e-05/None/restricted_signal": {
-   "kind": "float",
-   "value": "0.9617986110409376"
+   "kind": "complex",
+   "value": "(0.9617985988876173+0j)"
   },
   "sphere/1e-05/None/signal/ogse": {
    "kind": "complex",
-   "value": "(0.9708256085228694+0j)"
+   "value": "(0.9708255992759253+0j)"
   },
   "sphere/1e-05/None/signal/one_step": {
    "kind": "complex",
-   "value": "(0.9999293468545115+0j)"
+   "value": "(0.999929346832397+0j)"
   },
   "sphere/1e-05/None/signal/pgse": {
    "kind": "complex",
-   "value": "(0.9617986110409376+0j)"
+   "value": "(0.9617985988876173+0j)"
   },
   "sphere/1e-05/None/signal/ramped": {
    "kind": "complex",
-   "value": "(0.9794919565846986+0j)"
+   "value": "(0.9794919499969234+0j)"
   },
   "sphere/1e-05/None/signal/zero": {
    "kind": "complex",
@@ -430,6 +416,6 @@
    ]
   }
  },
- "seconds": 20.274305582017405,
+ "seconds": 26.97967544430867,
  "status": "ok"
 }

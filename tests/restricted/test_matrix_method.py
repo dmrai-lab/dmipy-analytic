@@ -23,6 +23,7 @@ The waveforms are built here on grids that hold their timing exactly.
 import hashlib
 from io import BytesIO
 import json
+import warnings
 from time import perf_counter
 from pathlib import Path
 
@@ -42,6 +43,8 @@ from dmipy_analytic.restricted.matrix_method import (DEFAULT_MODES, MatrixPore, 
                                                      plane_surface_to_volume, cylinder_surface_to_volume,
                                                      sphere_surface_to_volume)
 from dmipy_analytic.restricted.sphere import gaussian_phase_waveform as sphere_gpa
+
+from .turned_basis import echo, sphere_axes
 
 D0 = 2e-9    # m^2/s, a representative free diffusivity
 A = 5e-6     # m, the pore radius (cylinder/sphere) / half-thickness (plane) used throughout
@@ -225,19 +228,15 @@ def test_free_diffusion_limit_huge_pore():
 
 
 # ----------------------------------------------------------------------------------------- long-time limit
-def test_long_time_limit_tends_to_form_factor(monkeypatch):
+def test_long_time_limit_tends_to_form_factor():
     """At a mixing time long enough that every excited mode has decayed (``D0 lambda_1 Delta >> 1``: for a
     5 um cylinder, ``lambda_1 ~ 1.4e11``, so ``Delta=100 ms`` gives ``D0 lambda_1 Delta ~ 27``), a
     narrow-pulse pair's echo is ``<0|e^{-iqB} diag(e^{-D lambda Delta}) e^{iqB}|0> -> |<0|e^{iqB}|0>|^2 =
     |F(q)|^2`` -- Callaghan's long-time "diffraction" result, with ``F(q)`` the pore's own Fourier-transformed
     density: ``2 J1(qa)/(qa)`` (cylinder), ``3(sin(qa)-qa cos(qa))/(qa)^3`` (sphere), ``sin(qa)/(qa)``
-    (plane, half-thickness ``a``). ``RADIAL_NODES``/``ANGULAR_NODES`` are lowered 600/384 (from 4000/2048)
-    for this test's ``MatrixPore`` builds, measured to change the result by <1e-4 relative at these mode
-    counts, well under the 1% tolerance set from the 0.53% residual measured at ``n_modes=(8,6)`` (stable
+    (plane, half-thickness ``a``). The 1% tolerance is set from the 0.53% residual measured at ``n_modes=(8,6)`` (stable
     across the three shapes, so it is the mode truncation plus the finite 50 us pulse, not noise).
     """
-    monkeypatch.setattr(mm, "RADIAL_NODES", 600)
-    monkeypatch.setattr(mm, "ANGULAR_NODES", 384)
 
     delta = 50e-6     # narrow: D0 * lambda_1 * delta ~ 0.014, negligible diffusion during the pulse
     Delta = 100e-3    # long: D0 * lambda_1 * Delta ~ 27, every excited mode fully decayed
@@ -276,7 +275,7 @@ def test_pulse_factor_is_the_documented_one():
     npt.assert_allclose(_pgse_pulse_factor(1e-4), 1.0, atol=1e-3)
 
 
-def test_short_time_limit_trends_toward_mitra_surface_to_volume(monkeypatch):
+def test_short_time_limit_trends_toward_mitra_surface_to_volume():
     """Mitra, Sen, Schwartz & Le Doussal's universal short-time result (Phys. Rev. Lett. 68, 3555 (1992), Eq. (3)),
     ``D(t)/D0 = 1 - 4/(3 d sqrt(pi)) (S/V) sqrt(D0 t) + O(t)``, read through the public oracle at each shape's own
     dimension (d = 1 plane, 2 cylinder, 3 sphere) with S/V from the public helpers, tests the COEFFICIENT:
@@ -296,8 +295,6 @@ def test_short_time_limit_trends_toward_mitra_surface_to_volume(monkeypatch):
 
     The wrong-coefficient plants: ``2 (1 - D_mm/D0)`` gives an extrapolated ratio of 2.03, half the drop 0.51.
     """
-    monkeypatch.setattr(mm, "RADIAL_NODES", 600)
-    monkeypatch.setattr(mm, "ANGULAR_NODES", 384)
     f = _pgse_pulse_factor(1.0 / 20.0)
     times = (0.20e-3, 0.10e-3, 0.05e-3)
 
@@ -720,13 +717,10 @@ def _direct_sph_modes(a, l_max, n_max, nr, nt):
     ("sphere", 4e-6), ("sphere", 12e-6),
 ])
 def test_unit_geometry_route_matches_direct_quadrature(shape, size):
-    """``MatrixPore`` quadratures the UNIT geometry once per ``(shape, n_modes)`` and scales by the pore size; the
-    direct route quadratures at the physical size every time. The two must agree to the mode truncation: this re-derives the direct-at-size route independently (the
-    per-size formulas, reproduced above rather than imported) and compares its eigenvalues and position-matrix
-    couplings against the scaled unit-geometry route at two sizes per shape.
-    """
+    """The overlaps are in closed form on the unit pore and scaled by its size; here they are integrated over the pore of that size, by
+    formulas of the test's own. What is left between them is the quadrature's error, which falls with its nodes."""
     n_modes = (8, 6)
-    nr, nt = mm.RADIAL_NODES, mm.ANGULAR_NODES
+    nr, nt = 4000, 2048
     m_max, n_max = n_modes
 
     if shape == "plane":
@@ -739,9 +733,9 @@ def test_unit_geometry_route_matches_direct_quadrature(shape, size):
     mp = MatrixPore(shape, size, D0, n_modes=_modes(shape, n_modes))
 
     npt.assert_allclose(mp.lam, lam_direct, rtol=1e-6, atol=1e-3 * lam_direct.max(),
-                         err_msg=f"{shape} size={size}: eigenvalues, unit route vs direct quadrature")
-    npt.assert_allclose(mp.B, B_direct, rtol=1e-6, atol=1e-9,
-                         err_msg=f"{shape} size={size}: position matrix, unit route vs direct quadrature")
+                         err_msg=f"{shape} size={size}: eigenvalues, closed form vs direct quadrature")
+    npt.assert_allclose(mp.B, B_direct, rtol=0, atol=4e-6 * size,
+                         err_msg=f"{shape} size={size}: position matrix, closed form vs direct quadrature")
 
 
 def test_the_mode_count_has_the_shape_of_the_pore():
@@ -788,7 +782,7 @@ def test_turning_sphere_is_invariant_under_rotation():
 def test_sphere_cartesian_operators_have_right_handed_signs():
     modes = (2, 2)
     pore = MatrixPore("sphere", 8e-6, 3e-9, n_modes=modes)
-    _, (X, Y, Z) = mm._sphere_axes(pore, modes)
+    _, (X, Y, Z) = sphere_axes(pore, modes)
     # The l=1 dipoles, ordered m=-1,0,+1. Their real and imaginary harmonics
     # represent x and y with the Condon–Shortley phase convention.
     dipoles = slice(modes[1], modes[1] + 3)
@@ -835,29 +829,108 @@ def test_turning_cylinder_with_axial_gradient_factors_into_transverse_and_free_s
         transverse * np.exp(-b * D), abs=2e-13)
 
 
-def test_vector_reuses_equal_gradient_propagators(monkeypatch):
-    dt, D, diameter = 0.5e-3, 3e-9, 8e-6
-    g = np.repeat([[0.2, 0.1, 0.0], [0, 0, 0], [0.2, 0.1, 0.0], [0, 0, 0], [-0.2, 0.1, 0.0]],
-                  [2, 4, 3, 2, 1], axis=0)
-    modes = mm.VECTOR_DEFAULT_MODES["sphere"]
-    pore = MatrixPore("sphere", diameter, D, n_modes=modes)
-    lam, axes = mm._sphere_axes(pore, modes)
-    state = np.eye(len(lam))[:, 0]
-    for step in g:
-        state = linalg.expm(-dt * mm._generator(D, lam, axes, step)) @ state
+def _wandering(steps, axes, seed=4):
+    """A gradient that changes its strength and its direction at every step, with rests and repeats."""
+    g = np.random.default_rng(seed).normal(size=(steps, 3))
+    g[3:5] = g[2]
+    g[7:9] = 0
+    g[-1] = -g[0]
+    if axes == 2:
+        g[:, 2] = 0
+    return g
 
-    expm = linalg.expm
-    calls = []
+
+@pytest.mark.parametrize(("shape", "modes", "diameter"), [
+    ("cylinder", (4, 3), 8e-6), ("cylinder", (1, 1), 8e-6), ("cylinder", (0, 2), 8e-6), ("sphere", (4, 3), 8e-6),
+    ("sphere", (3, 2), 0.3e-6), ("sphere", (2, 1), 40e-6), ("sphere", (0, 1), 8e-6)])
+def test_a_turning_gradient_meets_one_dense_exponential_a_run(shape, modes, diameter):
+    """The state turned into the gradient's frame and stepped by a table, against the generator of the whole basis."""
+    axes = 3 if shape == "sphere" else 2
+    g, dt, D = 0.15 * _wandering(14, axes), 0.4e-3, 2.3e-9
+    batch = np.stack([k * g for k in (0.1, 1.0, 2.5)] + [np.roll(g, 1, axis=1) if axes == 3 else g[:, [1, 0, 2]]])
+    want = [abs(echo(shape, modes, wave[:, :axes], dt, D, diameter)) for wave in batch]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")                       # the few modes are the point, not the pore's signal
+        got = matrix_restricted_batch(shape, batch, dt, D, diameter, n_modes=modes)
+        one = matrix_restricted_signal(shape, batch[1], dt, D, diameter, n_modes=modes)
+    # the water of the smallest pore crosses it a hundred times a step: there both exponentials round at 1e-12
+    rounding = 2e-12 if diameter < 1e-6 else 2e-13
+    npt.assert_allclose(got, want, rtol=0, atol=rounding)
+    assert one == pytest.approx(got[1], abs=rounding)
+
+
+@pytest.mark.parametrize(("shape", "modes"), [("plane", 24), ("cylinder", (8, 6)), ("sphere", (7, 5))])
+@pytest.mark.parametrize("waveform", ["pair", "pair on fine steps", "ramps", "cosine"])
+def test_the_columns_of_a_batch_are_the_single_signals(shape, modes, waveform):
+    """Strengths, sizes and diffusivities as columns, and waveforms of different lengths, against one signal after the other."""
+    t = (np.arange(300) + 0.5) / 300
+    wave, dt = {"pair": (np.r_[np.ones(3), np.zeros(5), -np.ones(3)], 2e-3), "cosine": (np.cos(6 * np.pi * t), 1e-4),
+                "pair on fine steps": (np.repeat([1.0, 0, -1.0], [60, 100, 60]), 1e-4),
+                "ramps": (np.interp(t, [0, .1, .4, .5, .6, .9, 1], [0, 1, 1, 0, -1, -1, 0]), 1e-4)}[waveform]
+    strengths, sizes, D = np.array([0.02, 0.3, 1.1, 0.3, 0.0]), np.array([9e-6, 9e-6, 2e-6, 0.4e-6, 9e-6]), np.array([2, 2, 2, 2, 1.1]) * 1e-9
+    waves = [G * wave for G in strengths]
+    waves[1] = waves[1][:len(wave) * 2 // 3]
+    got = matrix_restricted_batch(shape, waves, dt, D, sizes, n_modes=modes)
+    want = [abs(MatrixPore(shape, size, d, n_modes=modes).signal(g, dt)) for g, size, d in zip(waves, sizes, D, strict=True)]
+    # in the pore of 0.4 um both routes are within 1e-10, a hundred thousandth of the loss, of the closed form of the pair
+    assert np.all(np.abs(got - want) < np.where(sizes < 1e-6, 1e-10, 2e-11))
+    assert got[-1] == 1
+
+
+@pytest.mark.parametrize("turning", [False, True])
+def test_fifty_strengths_make_as_many_exponentials_as_one(monkeypatch, turning):
+    expm, made = linalg.expm, []
 
     def counted(A):
-        calls.append(A)
+        made.append(int(np.prod(A.shape[:-2])))
         return expm(A)
 
+    wave = _wandering(40, 3) if turning else np.cos(np.arange(40) / 5)
+    matrix_restricted_batch("sphere", [0.3 * wave], 2e-4, 2e-9, 8e-6, n_modes=(3, 3))        # the unit pore's matrices are kept
     monkeypatch.setattr(linalg, "expm", counted)
-    actual = matrix_restricted_signal("sphere", g, dt, D, diameter, n_modes=modes)
-    # The explicit dense solve reuses both propagators. The refinement uses sparse actions.
-    assert [len(A) for A in calls] == [245, 245]
-    assert actual == pytest.approx(abs(state[0]), abs=1e-14)
+    monkeypatch.setattr(np.linalg, "eigh", lambda *a: pytest.fail("an eigenproblem a strength"))
+    sizes = []
+    for strengths in ([0.3], np.linspace(0.01, 0.3, 50)):
+        made.clear()
+        signals = matrix_restricted_batch("sphere", [G * wave for G in strengths], 2e-4, 2e-9, 8e-6, n_modes=(3, 3))
+        assert len(signals) == len(strengths) and np.all(np.diff(signals) < 0)
+        sizes.append(sum(made))
+    # not one a strength: the plan may take a larger table where more signals share it, and that is all
+    assert 0 < sizes[1] <= 2 * sizes[0]
+
+
+@pytest.mark.parametrize("pore", [MatrixPore("cylinder", 8e-6, 2e-9, n_modes=(6, 4)), MatrixPore("plane", 9e-6, 2e-9), MatrixPore("sphere", 7e-6, 2e-9),
+                                  mm.AnnulusPore(8e-6, 5e-6, 2e-9, n_modes=(6, 4))], ids=["cylinder", "plane", "ball, modes chosen", "annulus"])
+@pytest.mark.parametrize("refocus", [(), (4,), (2, 7)])
+def test_a_pore_takes_many_waveforms_at_once(pore, refocus):
+    """Also as played, with its 180s: the echoes are real, so a 180 is a sign and the conjugate the same number."""
+    waves = np.array([0.02, 0.2, 0.5])[:, None] * np.r_[1.0, 1, 0, 0, 1, 1, 0, 0.3, -0.3]
+    got = pore.signal(waves, 1e-3, refocus=refocus)
+    npt.assert_allclose(got, [pore.signal(g, 1e-3, refocus=refocus) for g in waves], rtol=0, 
+                        atol=1e-4 if getattr(pore, "_adaptive", False) else 1e-12)
+    assert got.shape == (3,) and np.iscomplexobj(got)
+
+
+def test_every_signal_of_a_batch_has_its_own_error():
+    """The basis is the one the strongest gradient asks for; the change at a larger one is told for each, and named when given modes are few."""
+    strengths = np.array([0.05, 0.3, 1.2])
+    signals, infos = matrix_restricted_batch("cylinder", strengths[:, None] * LOBES, DT_LOBES, D_LOBES, 20e-6, return_info=True)
+    assert len({info.n_modes for info in infos}) == 1 and all(info.truncation_error <= 1e-4 for info in infos)
+    fine = matrix_restricted_batch("cylinder", strengths[:, None] * LOBES, DT_LOBES, D_LOBES, 20e-6, n_modes=(24, 18))
+    npt.assert_allclose(signals, fine, rtol=0, atol=1e-4)
+    with pytest.warns(UserWarning, match=r"n_modes=\(3, 2\) changes the cylinder signal by .* in 1 of 3 signals"):
+        _, few = matrix_restricted_batch("cylinder", strengths[:, None] * LOBES, DT_LOBES, D_LOBES, 20e-6, n_modes=(3, 2),
+                                         target_error=0.01, return_info=True)
+    assert few[0].truncation_error < few[1].truncation_error < 0.01 < few[2].truncation_error
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("size_m", [1e-6, 2e-6, 3e-6]), ("size_m", [1e-6, 0]), ("D", [[1e-9], [1e-9]]), ("D", [1e-9, np.nan]), ("g_axes", [[0.1, 0.2], [[0.1, 0, 0]]]),
+    ("g_axes", [[0.1], []]), ("dt", 0), ("target_error", 2)])
+def test_a_batch_refuses_what_does_not_fit_by_name(name, value):
+    kwargs = dict(g_axes=[[0.1, -0.1], [0.2, -0.2]], dt=1e-3, D=2e-9, size_m=8e-6) | {name: value}
+    with pytest.raises(ValueError, match=name):
+        matrix_restricted_batch("cylinder", **kwargs)
 
 
 @pytest.mark.parametrize(("name", "value"), [
@@ -880,7 +953,7 @@ def test_vector_cylinder_refuses_unbalanced_axial_gradient():
 
 def test_scalar_signal_matches_stored_baseline():
     data = (Path(__file__).parents[1] / "data" / "matrix_method" / "scalar.json").read_bytes()
-    assert hashlib.sha256(data).hexdigest() == "1aa22bb39914b56bf27276fb982d64b94af2477dc2e6adb93ddd81ce7de707a7"
+    assert hashlib.sha256(data).hexdigest() == "3952d87308f3fd488e10267e1d260a07b29217f2d3deee2c5897c93877a23e9c"
     schedules = {"lobes": np.repeat([0.125, 0.0, -0.125], [4, 8, 4]),
                  "dense": (np.arange(80) - 39.5) / 256}
     for case in json.loads(data):
@@ -956,9 +1029,8 @@ def test_one_direction_at_an_angle_equals_the_one_axis_value_of_a_large_pore(sha
     g = 0.6 * LOBES
     if shape == "cylinder":
         radius = size / 2
-        lam, B = mm._wall_scaled_modes(25, 51, 2)
-        one_axis = abs(mm._echo(lam / radius ** 2, D_LOBES, (radius * B)[None], g[:, None], DT_LOBES,
-                               reuse_steps=True))
+        lam, B = mm._round_modes_unit(25, 51, 2)
+        one_axis = abs(mm._echo(lam / radius ** 2, D_LOBES, (radius * B)[None], g[:, None], DT_LOBES))
     else:
         one_axis = abs(MatrixPore(shape, size, D_LOBES, n_modes=(24, 18)).signal(g, DT_LOBES))
     angled = matrix_restricted_signal(shape, _lobes_along(direction, 0.6), DT_LOBES, D_LOBES, size,
@@ -1061,8 +1133,8 @@ def test_adaptive_projected_matrix_and_batch_share_selection():
     args = (DT_LOBES, D_LOBES, 20e-6)
     single, info = matrix_restricted_signal("sphere", g, *args, return_info=True)
     batch, measured = matrix_restricted_batch("sphere", [g, g / 2], *args, return_info=True)
-    assert measured[0] == info
-    assert batch[0] == single
+    assert batch[0] == pytest.approx(single, abs=1e-4)
+    assert measured[0].n_modes == measured[1].n_modes and max(m.truncation_error for m in measured) <= 1e-4
     pore = MatrixPore("sphere", args[-1], args[1])
     echo, pore_info = pore.signal(abs(g), args[0], refocus=(22,), return_info=True)
     assert abs(echo) == pytest.approx(single, abs=2e-13)

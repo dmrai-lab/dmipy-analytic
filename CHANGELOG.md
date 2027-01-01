@@ -8,6 +8,16 @@ the project follows [Semantic Versioning](https://semver.org/).
   stands still; at no gradient nothing is lost, and from some 10 um on the rounding of a thousand steps (1e-10) was taken for a loss that
   does not settle (`split_not_converged`). A change no larger than the same steps round at rest is now rounding. Every other strength was
   right and keeps its value.
+- **The exact solution of a closed pore takes a whole curve at once.** `matrix_restricted_batch` no longer loops: in units of the radius the
+  signals of one pore share each step's exponential, read from one table in the gradient's strength, and every step stays exact.
+  `D` and `size_m` may be one for each waveform, a list may hold waveforms of different lengths, and every signal has its own measured
+  error; they share the mode pair the most demanding one asks for. `MatrixPore.signal` takes `(n_waveforms, n_steps)` too. A gradient that
+  turns is stepped in its own frame, also for a single signal. Fifty strengths in a pore of 10 um, one thread: a pulse pair in a
+  cylinder 0.011 s for 1.3 s, a cosine of 1,000 steps 0.34 for 7.1 s, a turning gradient of 1,000 steps 0.38 for 98 s in a cylinder and 0.72 for
+  133 s in a sphere.
+- **The mode matrices of plates, cylinder and sphere are in closed form at every truncation.** They were a quadrature on 4,000 points up to
+  order 41, off by 1e-7 of the radius in a cylinder and 4e-6 in a sphere, and took 0.2 to 1.6 s for every new mode pair; now it is 0.1 s at
+  most. Signals move by some 1e-8 of their value (3e-8 at most in the parity record). `RADIAL_NODES` and `ANGULAR_NODES` are gone.
 - **The Gaussian-phase loss of a small pore under a sampled waveform is right.** `cylinder.gaussian_phase_waveform`,
   `sphere.gaussian_phase_waveform`, their JAX twins and `confined.signal` summed the memory of a mode at the samples and not
   over the steps. Where water crosses the pore within one step the loss `1 - S` came out far too large, without a word: under a
