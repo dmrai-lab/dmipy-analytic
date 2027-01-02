@@ -24,7 +24,7 @@ magnetisation (``refocus``): one propagation (:func:`_echo`) serves every pore.
 
 **Many signals at once.** In units of the pore's radius a step depends on two numbers, ``D tau / a^2`` and ``gamma g a tau``, and the signals of
 one pore differ in the second alone. :func:`matrix_restricted_batch` and :meth:`MatrixPore.signal` with many waveforms read every one's exact
-step from one table (:mod:`dmipy_analytic.restricted._shared_steps`): fifty strengths make about as many exponentials as one.
+step from a shared run propagator or from a table (:mod:`dmipy_analytic.restricted._shared_steps`).
 
 **Turning waveforms.** :func:`matrix_restricted_signal` and :func:`matrix_restricted_batch` also accept one effective gradient vector per step
 in a sphere or a cylinder. The state is turned into the frame of the step's gradient, where its orders do not mix or mix in two families,
@@ -604,6 +604,9 @@ _WARN_SECONDS = 10
 #: Many signals of one pore are propagated this many at a time, and refused above this many real multiply-adds (a minute).
 _MAX_COLUMNS = 256
 _MAX_COLUMN_WORK = 5e11
+# Compact projected schedules share a bounded set of full-run propagators.
+_MAX_RUN_PROPAGATORS = 32
+_MAX_RUN_BYTES = 32 * 1024 ** 2
 #: A calculation that takes under :data:`_WARN_SECONDS` even at this many seconds per cubed state of a dense complex
 #: matrix exponential (ten times slower than one thread of a current laptop) cannot warrant a warning, so the
 #: machine is not timed for it.
@@ -1189,10 +1192,82 @@ def _nodes(reach):
     return _table_nodes(float(reach))
 
 
-def _pore_columns(shape, modes, g, dt, D, size):
+class _ColumnRuns(NamedTuple):
+    schedules: list[list[tuple[float, int]]]
+    pulses: set[tuple[float, int]]
+    waits: set[int]
+
+
+def _projected_column_runs(g):
+    """Collect compact schedules whose columns reuse full pulses."""
+    schedules: list[list[tuple[float, int]]] = []
+    pulses: set[tuple[float, int]] = set()
+    waits: set[int] = set()
+    shared = False
+    for column in g.T:
+        # A dense prefix can already exceed the propagator limit.
+        prefix = column[:2 * _MAX_RUN_PROPAGATORS + 1]
+        if len(np.unique(np.abs(prefix[prefix != 0]))) > _MAX_RUN_PROPAGATORS:
+            return None
+        changes = np.flatnonzero(column[1:] != column[:-1]) + 1
+        bounds = np.r_[0, changes, len(column)]
+        runs = list(zip(column[bounds[:-1]].tolist(), np.diff(bounds).tolist(), strict=True))
+        if runs[0][0] == 0:
+            runs = runs[1:]
+        if runs and runs[-1][0] == 0:
+            runs.pop()
+        own = {(abs(amplitude), length) for amplitude, length in runs if amplitude}
+        shared = shared or not pulses.isdisjoint(own)
+        pulses.update(own)
+        waits.update(length for amplitude, length in runs if not amplitude)
+        if len(pulses) + len(waits) > _MAX_RUN_PROPAGATORS:
+            return None
+        schedules.append(runs)
+    if shared:
+        return _ColumnRuns(schedules, pulses, waits)
+    return None
+
+
+def _projected_column_echoes(shape, modes, lam, B, rate, scale, dt, runs):
+    """Apply each full run in a real basis with a phase on the odd orders."""
+    order = np.arange(len(lam))
+    if shape != "plane":
+        order //= modes[1]
+    # B connects opposite parities. Reversing the gradient transposes the real step.
+    coupling = np.where(order % 2, -1.0, 1.0)[:, None] * B
+    diag = np.diag_indices(len(lam))
+    decay = -rate * lam
+    expm = need("scipy.linalg").expm
+    steps = {}
+    for amplitude, length in sorted(runs.pulses):
+        tau = length * dt
+        generator = (amplitude * scale * tau) * coupling
+        generator[diag] = tau * decay
+        steps[amplitude, length] = expm(generator)
+    waits = {length: np.exp((length * dt) * decay) for length in runs.waits}
+
+    echoes = np.ones(len(runs.schedules))
+    for c, schedule in enumerate(runs.schedules):
+        if not schedule:
+            continue
+        state = np.zeros(len(lam))
+        state[0] = 1.0
+        for amplitude, length in schedule:
+            if amplitude:
+                step = steps[abs(amplitude), length]
+                state = (step if amplitude > 0 else step.T) @ state
+            else:
+                state = waits[length] * state
+        echoes[c] = state[0]
+    return echoes
+
+
+def _pore_columns(shape, modes, g, dt, D, size, runs=None):
     """The echoes of the columns ``g`` (steps, columns, axes) in one pore, exact at every step (:mod:`._shared_steps`)."""
     a = size if shape == "plane" else size / 2
     lam, B, _, _ = _unit_modes(shape, modes)
+    if runs is not None and 8 * len(lam) * (len(runs.pulses) * len(lam) + len(runs.waits)) <= _MAX_RUN_BYTES:
+        return _projected_column_echoes(shape, modes, lam, B, D / a ** 2, GAMMA * a, dt, runs)
     return np.concatenate([_shared_steps.echoes(shape, modes, lam, B, D / a ** 2, GAMMA * a, g[:, k:k + _MAX_COLUMNS], dt, _nodes)
                            for k in range(0, g.shape[1], _MAX_COLUMNS)])
 
@@ -1485,6 +1560,7 @@ def _checked_columns(shape, g, dt, D, size, n_modes, target):
     columns = range(g.shape[1])
     if not peak:
         return np.ones(g.shape[1]), [ModeConvergence(modes, modes, 0.0) for _ in columns]
+    runs = _projected_column_runs(g[..., 0]) if g.shape[2] == 1 else None
     cache = {}
 
     def at(pair):
@@ -1492,7 +1568,7 @@ def _checked_columns(shape, g, dt, D, size, n_modes, target):
             if not _columns_affordable(shape, pair, g, dt, size):
                 raise ValueError(f"n_modes: {shape} of diameter {size:.6g} m at peak q={peak:.6g} rad/m "
                                  f"needs pair {pair} for the solve or truncation check, exceeding the resource limit")
-            cache[pair] = np.abs(_pore_columns(shape, pair, g, dt, D, size))
+            cache[pair] = np.abs(_pore_columns(shape, pair, g, dt, D, size, runs))
         return cache[pair]
     threshold = target if n_modes is not None else target / 2
     while True:
@@ -1535,7 +1611,8 @@ def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None, targe
     hold waveforms of different lengths. ``D`` (m^2/s) and ``size_m`` (m) are one number, or one for each waveform. A curve over strengths is
     ``strengths[:, None] * waveform``; one over sizes as well repeats it and gives ``size_m`` for each.
 
-    Every step is exact, and the signals of one pore share what costs time: fifty strengths make as many matrix exponentials as one.
+    Compact projected schedules with pulses in common share a propagator for each gradient and duration, with diagonal
+    decay for a wait. Other schedules share tables of propagators.
     They share the mode pair too, the one the most demanding waveform asks for; the change at a larger basis is measured for each and is
     within ``target_error``, or warned of for a given pair, as for a single signal. With ``return_info``, also the mode information of each
     (None for planes, whose cosine count is fixed)."""
@@ -1566,7 +1643,9 @@ def matrix_restricted_batch(shape, g_axes, dt, D, size_m, *, n_modes=None, targe
             modes = DEFAULT_MODES[shape] if n_modes is None else n_modes
             if not isinstance(modes, (int, np.integer)):
                 raise ValueError(f"a plane has one mode index: n_modes is the count of cosine modes (an int), not {modes!r}")
-            signals[mine] = np.abs(_pore_columns(shape, int(modes), g[:, mine], dt, pore[1], pore[0]))
+            own_g = g[:, mine]
+            runs = _projected_column_runs(own_g[..., 0])
+            signals[mine] = np.abs(_pore_columns(shape, int(modes), own_g, dt, pore[1], pore[0], runs))
             continue
         signals[mine], own = _checked_columns(shape, g[:, mine], dt, pore[1], pore[0], n_modes, float(target))
         for c, info in zip(mine, own, strict=True):

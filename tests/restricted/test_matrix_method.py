@@ -899,6 +899,37 @@ def test_fifty_strengths_make_as_many_exponentials_as_one(monkeypatch, turning):
     assert 0 < sizes[1] <= 2 * sizes[0]
 
 
+def test_batch_reuses_whole_pulses_across_waits_at_each_basis(monkeypatch):
+    dt, diffusivity, diameter = 1e-4, 2e-9, 20e-6
+    modes = (8, 6)
+    waves = [
+        np.r_[np.full(length, strength), np.zeros(wait), np.full(length, -strength)]
+        for strength, length in [(0.12, 25), (0.25, 25), (0.12, 30), (0.25, 30)]
+        for wait in [23, 31, 44]
+    ]
+    waves = [waves[5], np.zeros(2), *waves[::-1], -waves[0]]
+    pore = MatrixPore("cylinder", diameter, diffusivity, n_modes=modes)
+    expected = [abs(pore.signal(wave, dt)) for wave in waves]
+    expm, made = linalg.expm, {}
+
+    def counted(generator):
+        assert generator.ndim == 2
+        assert np.any(generator != np.diag(np.diag(generator))), "a wait was exponentiated as a matrix"
+        size = len(generator)
+        made.setdefault(size, []).append(generator.copy())
+        return expm(generator)
+
+    monkeypatch.setattr(linalg, "expm", counted)
+    signals, infos = matrix_restricted_batch("cylinder", waves, dt, diffusivity, diameter, n_modes=modes, return_info=True)
+    npt.assert_allclose(signals, expected, rtol=0, atol=1e-13)
+    assert all(info.n_modes == modes for info in infos)
+    assert sorted(map(len, made.values())) == [4, 4, 4]
+    for generators in made.values():
+        assert len({generator.tobytes() for generator in generators}) == 4
+        decay = sorted(np.linalg.norm(generator.diagonal()) for generator in generators)
+        npt.assert_allclose(np.array(decay) / decay[0], [1, 1, 1.2, 1.2], rtol=0, atol=1e-14)
+
+
 @pytest.mark.parametrize("pore", [MatrixPore("cylinder", 8e-6, 2e-9, n_modes=(6, 4)), MatrixPore("plane", 9e-6, 2e-9), MatrixPore("sphere", 7e-6, 2e-9),
                                   mm.AnnulusPore(8e-6, 5e-6, 2e-9, n_modes=(6, 4))], ids=["cylinder", "plane", "ball, modes chosen", "annulus"])
 @pytest.mark.parametrize("refocus", [(), (4,), (2, 7)])
